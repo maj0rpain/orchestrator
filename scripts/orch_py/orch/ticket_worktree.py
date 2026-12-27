@@ -12,7 +12,8 @@ ticket-worktree module is gone: each helper keeps the name it had there, with
 its messages and its order of steps, but for its departures from bash, among
 them how the teardown's clean-tree check reads the working tree and words a
 failed `git status`, which BoundCheckout.tree_status's docstring
-(orch/checkout.py) states. ticket_worktrees_under and
+(orch/checkout.py) states, and how a failed add tells a rollback git refused,
+which _rollback_outcome's states. ticket_worktrees_under and
 refuse_ticket_worktrees are orch.checkout's, their bash copies gone with the
 bash side-checkout noun. Doctor's leftover-ticket-worktree check (orch/doctor.py)
 picks from its kept worktree list through orch.checkout's
@@ -37,7 +38,7 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import List, NamedTuple, Tuple
+from typing import List, NamedTuple, Optional, Tuple
 
 from orch.branch import branch_name_ticket
 from orch.branch_record import branch_record, branch_record_set
@@ -45,7 +46,7 @@ from orch.checkout import (BoundCheckout, ticket_worktrees_dir, ticket_worktrees
                            worktree_list_or_die)
 from orch.common import (ORCH_DIR_NAME, die, lines_print, plain_positive_number, rm_f_or_die,
                          stdout_write, warn)
-from orch.git import git_failed
+from orch.git import GitFailure, Worktree, git_failed, git_reason
 from orch.git_helpers import exclude_orch_dirs
 
 TYPE_CHECKING = False
@@ -130,14 +131,18 @@ def ticket_branches_of(git, parent: str) -> List[str]:
     return [suffix for suffix in suffixes if plain_positive_number(suffix)]
 
 
-def ticket_facts(checkout: BoundCheckout, n: str) -> TicketFacts:
+def ticket_facts(checkout: BoundCheckout, n: str, worktrees: Optional[List[Worktree]] = None,
+                 branch: Optional[str] = None) -> TicketFacts:
     """Reads everything about ticket <n> (already validated) under the
-    checkout <checkout>, and writes nothing.
-    Reads git's record of the checkouts on every call and dies, exit 1, only
-    when it cannot be read, never reading that as none."""
+    checkout <checkout>, and writes nothing. <worktrees>, git's record of the
+    checkouts, and <branch>, the branch checked out in <checkout>, come from
+    a caller that has already read them; each left out is read here. Dies,
+    exit 1, only when that record cannot be read, never reading that as
+    none."""
     git = checkout.git
     path = ticket_worktree_path(checkout.directory, n)
-    worktrees = worktree_list_or_die(git)
+    if worktrees is None:
+        worktrees = worktree_list_or_die(git)
     entry = next((worktree for worktree in worktrees if worktree.path == path), None)
     state, wt_branch = NONE, ""
     if git.at(path).toplevel() == path:
@@ -145,7 +150,9 @@ def ticket_facts(checkout: BoundCheckout, n: str) -> TicketFacts:
         wt_branch = (entry.branch or "") if entry is not None else ""
     elif entry is not None:
         state = OCCUPIED if os.path.lexists(path) else GONE
-    parent = checkout.branch() or ""
+    if branch is None:
+        branch = checkout.branch()
+    parent = branch or ""
     own_branch = branch_name_ticket(parent, n) if parent else ""
     own_exists = bool(own_branch) and git.branch_exists(own_branch)
     return TicketFacts(n, checkout.root, path, state, wt_branch, parent, own_branch, own_exists)
@@ -198,15 +205,45 @@ def ticket_branch_merged_or_die(git, branch: str, what: str) -> None:
             % (branch, parent, what))
 
 
+def _rollback_outcome(path: str, branch: str, not_removed: Optional[GitFailure],
+                      not_deleted: Optional[GitFailure]) -> str:
+    """How a failed add's message goes on after naming the worktree's <path>:
+    what the rollback left, from git's refusal to remove the worktree there,
+    <not_removed>, and its refusal to delete ticket branch <branch>,
+    <not_deleted>, each None when git did not refuse. Where git refused both,
+    only the removal's reason is given: the branch is taken as kept because
+    the worktree still holds it. The forced removal is named for the human
+    reading the stop, never run here.
+
+    A departure from bash: a refusal is told, with git's reason, what is
+    still there and what clears it, where bash ignored it and said the branch
+    was removed."""
+    if not_removed is not None and not_deleted is not None:
+        return (", and git would not take it back out: %s - the worktree is still at %s, and"
+                " branch %s is still there: run git worktree remove --force --force %s, then"
+                " git branch -D %s, then add it again"
+                % (git_reason(not_removed.stderr), path, branch, path, branch))
+    if not_removed is not None:
+        return (", and git would not take it back out: %s - the directory is still at %s, and"
+                " branch %s was removed: delete the directory, run git worktree prune, then add"
+                " it again" % (git_reason(not_removed.stderr), path, branch))
+    if not_deleted is not None:
+        return (", and git would not delete branch %s: %s - the branch is still there: run git"
+                " worktree prune, then git branch -D %s, then add it again"
+                % (branch, git_reason(not_deleted.stderr), branch))
+    return " - removed branch %s again" % branch
+
+
 def add(args: List[str], checkout: BoundCheckout) -> None:
     """Forks <parent>--t<n> from the tip of <parent>, the branch checked out
     in <checkout> - named in full, so a tag of its name is never taken for
     it - records the forked-from branch on it, checks it out at
     .orchestrator/worktrees/t<n> under <checkout>'s directory and prints the
     path. The exclude entry is written before the branch exists; anything
-    failing after that takes the worktree and the branch back out before
-    dying. A run killed after the branch is made leaves it, and `ticket
-    reclaim` discards it."""
+    failing after the branch is made takes the worktree and the branch back
+    out, never with force, before dying, and where git refuses part of that
+    the message says what is still there (_rollback_outcome). A run killed
+    after the branch is made leaves it, and `ticket reclaim` discards it."""
     if len(args) != 1:
         die("usage: orch.sh ticket-worktree add <n>")
     n = ticket_worktree_number(args[0])
@@ -223,13 +260,16 @@ def add(args: List[str], checkout: BoundCheckout) -> None:
         die("could not create branch %s" % own_branch)
     if git_failed(git.worktree_add(path, own_branch)) \
             or git_failed(branch_record_set(git, own_branch, ticket_parent=facts.parent)):
-        # A freshly added worktree holds nothing of anyone's, so no force is
-        # needed to take it back out; -D deletes the branch's config section
-        # too. Both run silenced, as bash's 2>/dev/null.
-        if os.path.exists(path):
-            git.worktree_remove(path)
-        git.branch_delete(own_branch)
-        die("could not add ticket worktree %s - removed branch %s again" % (path, own_branch))
+        # Never with force, as for every ticket worktree (ADR-0036), so git can
+        # refuse the removal, as over a file a post-checkout hook left there.
+        # -D deletes the branch's config section too, and is tried after a
+        # refused removal as well, since git can drop its record of a worktree
+        # whose directory it fails to delete. What git answers to both is kept
+        # for the message.
+        not_removed = git.worktree_remove(path) if os.path.exists(path) else None
+        not_deleted = git.branch_delete(own_branch)
+        die("could not add ticket worktree %s%s"
+            % (path, _rollback_outcome(path, own_branch, not_removed, not_deleted)))
     stdout_write(path + "\n")
 
 

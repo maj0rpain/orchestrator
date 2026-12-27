@@ -8,7 +8,6 @@ read, the part merge_queue being test_autopilot_status_merges.py's - and, where 
 messages, with the GitHub reads made for the file alone counted."""
 from __future__ import annotations
 
-import itertools
 import json
 import os
 
@@ -40,6 +39,16 @@ def items(p, part):
 def issues(p, part):
     """The issues <part> names, in its order."""
     return [item["issue"] for item in items(p, part)]
+
+
+def assert_running_as_on_origin(p, *held):
+    """running lists the claims on origin, those on the issues <held>, each once with its
+    phase and its start there."""
+    claims = [(int(claim.issue), claim.phase, claim.started)
+              for claim in claims_read_or_die(fake(p.seed))]
+    assert [issue for issue, _, _ in claims] == list(held)
+    assert [(item["issue"], item["phase"], item["started_at"])
+            for item in items(p, "running")] == claims
 
 
 def running_session(p, n, title, phase="spec"):
@@ -157,6 +166,9 @@ class OperationsGh(TickCountingGh):
         self.operations.append(operation)
         super()._failing(operation, compound)
 
+
+# The operations of a reading of a base branch's own CI.
+BASE_CI_READS = {"adapter_commits_with_checks", "adapter_commit_checks"}
 
 # What a tick that starts nothing asks GitHub for: the claims, the done and the
 # needs-human issues, the open base-broken issues, the PRs approved for merging,
@@ -547,13 +559,10 @@ def test_up_next_has_the_ranked_issues_in_order_then_the_blocked_each_with_its_r
 
 def test_an_issue_the_tick_picks_up_started_when_its_claim_on_origin_says(p):
     p.issue(7, "Picked up seven")
-    moments = itertools.count(NOW)
-    p.clock = lambda: next(moments)
+    p.ticking()
 
     assert p.tick() == 0
-    [claim] = claims_read_or_die(fake(p.seed))
-    assert [(item["issue"], item["started_at"]) for item in items(p, "running")] == [
-        (7, claim.started)]
+    assert_running_as_on_origin(p, 7)
 
 
 def test_a_sync_request_past_the_sync_slots_waits_for_a_place_as_sync(p):
@@ -726,6 +735,17 @@ def test_a_pickup_that_meets_a_github_limit_leaves_its_issue_next_under_the_paus
     assert items(p, "up_next") == [next_item(7, "Limited seven", "spec", "pause"),
                                    next_item(8, "Next eight", "spec", "pause")]
     assert [item["kind"] for item in items(p, "pauses")] == ["github"]
+
+
+def test_an_issue_whose_claim_a_limited_pickup_could_not_delete_is_running(p):
+    p.issue(7, "Limited seven")
+    p.seed.fail_times("adapter_issue_comment", 1, API_LIMIT)
+    p.seed.fail("adapter_claim_delete", "HTTP 500 push")
+    p.ticking()
+
+    assert p.tick() == 0
+    assert_running_as_on_origin(p, 7)
+    assert issues(p, "up_next") == []
 
 
 def test_stale_cleanup_that_meets_a_github_limit_still_writes_the_file(p):

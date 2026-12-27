@@ -23,6 +23,7 @@ given no sync request; and cases the Python suite added, among them the main
 checkout that cannot be read."""
 from __future__ import annotations
 
+import itertools
 import json
 import os
 from pathlib import Path
@@ -274,6 +275,11 @@ class Ticker:
         """The clock <seconds> past NOW, no hourly housekeeping due."""
         self.clock = lambda: NOW + seconds
         self.stamp(NOW + seconds)
+
+    def ticking(self):
+        """The clock at NOW, moved on a second by each reading of it."""
+        moments = itertools.count(NOW)
+        self.clock = lambda: next(moments)
 
     def pause(self, name, epoch):
         self.put(name, iso(epoch) + "\n")
@@ -669,8 +675,8 @@ def test_a_stale_stop_names_the_gone_pid_and_quotes_the_session_log_s_backstop_l
     t.seed.issue(10, "open", "orch:review", "orch:running")
     t.claim(10, phase="review")
     t.put("run/10.pid", "999999 1\n")
-    log = t.path("logs", "10-review-20250101-000000.log")
-    t.put("logs/10-review-20250101-000000.log",
+    log = t.path("logs", "10-review-20260101-000100.log")
+    t.put("logs/10-review-20260101-000100.log",
           "noise\n" + autopilot.AUTOPILOT_BACKSTOP_PREFIX + "failure: older\n"
           + autopilot.AUTOPILOT_BACKSTOP_PREFIX + "failure: Autopilot failed; the session"
           " exited with code 3\n")
@@ -681,6 +687,23 @@ def test_a_stale_stop_names_the_gone_pid_and_quotes_the_session_log_s_backstop_l
             ' failed; the session exited with code 3"; log: `%s`\n' % log
             ) in t.seed.comments_of(10)[-1]
     assert t.text("run/10.pid") is None
+
+
+def test_a_stale_stop_neither_names_nor_quotes_a_session_log_from_before_its_claim(t):
+    t.seed.issue(10, "open", "orch:review", "orch:running")
+    t.claim(10, phase="review")
+    t.put("logs/10-review-20250101-000000.log",
+          autopilot.AUTOPILOT_BACKSTOP_PREFIX + "failure: an earlier session's\n")
+    no_sessions = '{"format": 1}\n'
+    t.put("history.jsonl", no_sessions)
+
+    assert t.tick() == 0
+    comment = t.seed.comments_of(10)[-1]
+    assert "; no session log\n" in comment
+    assert "10-review-20250101-000000.log" not in comment
+    assert "an earlier session's" not in comment
+    assert t.seed.claim_held(10) is False
+    assert t.text("history.jsonl") == no_sessions
 
 
 def test_a_stale_claim_whose_stop_cannot_land_is_contained_and_the_next_still_stopped(
@@ -707,7 +730,7 @@ def test_a_stale_claim_whose_stop_fails_once_keeps_its_records_for_the_next_tick
     t.seed.issue(10, "open", "orch:spec", "orch:running")
     t.claim(10)
     t.put("run/10.pid", "999999 1\n")
-    t.put("logs/10-spec-20250101-000000.log", "")
+    t.put("logs/10-spec-20260101-000100.log", "")
     t.seed.fail_times("adapter_issue_relabel", 1, "HTTP 500 relabel")
 
     t.tick()
@@ -716,7 +739,7 @@ def test_a_stale_claim_whose_stop_fails_once_keeps_its_records_for_the_next_tick
     t.tick()
     assert t.seed.claim_held(10) is False
     assert "pid 999999) is gone" in t.seed.comments_of(10)[-1]
-    assert "logs/10-spec-20250101-000000.log" in t.seed.comments_of(10)[-1]
+    assert "logs/10-spec-20260101-000100.log" in t.seed.comments_of(10)[-1]
 
 
 def assert_stopped_once(t, n):

@@ -166,9 +166,10 @@ def referring(seed):
 def test_release_closes_every_still_open_issue_referred_to_above_the_caller_s_body(
         seed, capsys, released, release_body, referring):
     seed.next_pr(71)
-    # No per-reference state read happens: every state read failing changes
-    # nothing.
+    # Neither a state read per reference nor the listing of every open issue is
+    # made: both failing changes nothing.
     seed.fail("adapter_issue_state", GH_502)
+    seed.fail("adapter_issues_open_titles", GH_502)
 
     assert orch_pr(seed, released, "release", "Release uat", release_body, env=CLAUDE) == 0
     assert capsys.readouterr() == ("71\n", "")
@@ -201,13 +202,14 @@ def test_a_failed_release_pr_open_dies_naming_both_branches_opening_nothing(
     assert seed.pr_numbers() == [62, 63, 64, 65]
 
 
-def test_release_force_still_lists_the_open_issues_before_any_pr_opens(
-        seed, capsys, released, release_body, referring):
-    seed.fail("adapter_issues_open_titles", GH_502)
+@pytest.mark.parametrize("force", [(), ("--force",)], ids=["plain", "force"])
+def test_a_failed_read_of_the_referenced_issues_dies_before_any_release_pr_opens(
+        seed, capsys, released, release_body, referring, force):
+    seed.fail("adapter_issues_state_labels", GH_502)
 
-    assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=CLAUDE) == 1
+    assert orch_pr(seed, released, "release", *force, "Release", release_body, env=CLAUDE) == 1
     assert capsys.readouterr() == (
-        "", "orch: gh could not list the open issues: HTTP 502: Bad Gateway\n")
+        "", "orch: gh could not read the state of the referenced issues: HTTP 502: Bad Gateway\n")
     assert seed.pr_numbers() == [62, 63, 64, 65]
 
 
@@ -243,10 +245,9 @@ def test_release_drops_a_reference_to_a_number_the_repo_has_no_issue_for(
     assert capsys.readouterr() == ("", NOTHING_TO_CLOSE)
 
 
-def test_release_with_no_reference_never_lists_the_open_issues(seed, capsys, released,
-                                                               release_body):
+def test_release_with_no_reference_reads_no_issue(seed, capsys, released, release_body):
     merged(seed, 80, "No references here.")
-    seed.fail("adapter_issues_open_titles", GH_502)
+    seed.fail("adapter_issues_state_labels", GH_502)
     seed.next_pr(75)
 
     assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 1

@@ -6,7 +6,9 @@ reply, issue labels, branch verification and Zen of Python readers checks.
 Each test asserts only what the rule returns."""
 from __future__ import annotations
 
-from conftest import write
+import pytest
+
+from conftest import unreadable, write
 from orch.docs_lint.tokens import PR_WRITING_SITES, Site, scan_names_token
 
 PR_WRITING = "docs/pr-writing.md"
@@ -48,10 +50,57 @@ def test_a_whole_file_site_that_does_not_name_the_phrase_is_flagged(tmp_path):
         "skills/orch-interview/SKILL.md: does not name issue labels"]
 
 
-def test_a_missing_file_is_flagged_as_not_naming_the_phrase_or_lacking_its_section(tmp_path):
-    assert scan_names_token(str(tmp_path), (Site("GLOSSARY.md"), Site("docs/a.md", "## A")),
-                            "x") == [
-        "GLOSSARY.md: does not name x", "docs/a.md: no ## A section"]
+WHOLE_FILE = Site("docs/a.md")
+SECTION = Site("docs/a.md", "## A")
+
+
+@pytest.mark.parametrize("site", [WHOLE_FILE, SECTION], ids=["whole file", "section"])
+def test_a_missing_file_is_flagged_as_missing(tmp_path, site):
+    assert scan_names_token(str(tmp_path), (site,), "agent sync") == ["docs/a.md: missing"]
+
+
+@pytest.mark.parametrize("site, unchecked", [
+    (WHOLE_FILE, "whether it names agent sync"),
+    (SECTION, "its ## A section"),
+], ids=["whole file", "section"])
+def test_an_unreadable_file_is_flagged_by_the_section_or_token_left_unchecked(
+        tmp_path, monkeypatch, site, unchecked):
+    unreadable(monkeypatch, str(write(tmp_path, "docs/a.md", "## A", "", "Run agent sync.")))
+
+    assert scan_names_token(str(tmp_path), (site,), "agent sync") == [
+        "docs/a.md: could not be read, so %s is unchecked" % unchecked]
+
+
+@pytest.mark.parametrize("site, found", [
+    (WHOLE_FILE, "docs/a.md: does not name agent sync"),
+    (SECTION, "docs/a.md: no ## A section"),
+], ids=["whole file", "section"])
+def test_an_empty_file_is_flagged_as_not_naming_the_phrase_or_lacking_its_section(
+        tmp_path, site, found):
+    write(tmp_path, "docs/a.md", raw="")
+
+    assert scan_names_token(str(tmp_path), (site,), "agent sync") == [found]
+
+
+@pytest.mark.parametrize("site, token, found", [
+    (WHOLE_FILE, "agent sync", []),
+    (WHOLE_FILE, "agent get", ["docs/a.md: does not name agent get"]),
+    (SECTION, "agent sync", []),
+    (SECTION, "agent get", ["docs/a.md: ## A does not name agent get"]),
+], ids=["whole file naming it", "whole file not", "section naming it", "section not"])
+def test_a_file_holding_a_nul_byte_is_judged_on_its_lines(tmp_path, site, token, found):
+    write(tmp_path, "docs/a.md", raw="## A\n\0\nRun agent sync.\n")
+
+    assert scan_names_token(str(tmp_path), (site,), token) == found
+
+
+def test_a_missing_file_listed_at_two_sites_is_flagged_at_each_beside_the_others_findings(
+        tmp_path):
+    write(tmp_path, "docs/b.md", "# B")
+
+    assert scan_names_token(str(tmp_path), (SECTION, Site("docs/b.md"), Site("docs/a.md", "## B")),
+                            "agent sync") == [
+        "docs/a.md: missing", "docs/b.md: does not name agent sync", "docs/a.md: missing"]
 
 
 def test_sites_naming_the_phrase_wrapped_across_lines_or_not_are_spared(tmp_path):

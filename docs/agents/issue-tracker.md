@@ -48,7 +48,9 @@ every page.
   refused with nothing written.
 - **Read an issue's labels**: `bash "<orch.sh>" issue labels <number>...`
   prints one line per issue, in the order named: its number, `open` or
-  `closed`, then its labels joined by `, `.
+  `closed`, then its labels joined by `, `. It prints nothing when the read
+  fails, and refuses a number that is no issue, a PR's included, also printing
+  nothing.
 - **List issues**: `gh issue list -R "$repo" --state open --limit 1000 --json
   number,title,body,labels,comments --jq '[.[] | {number, title, body, labels:
   [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label`

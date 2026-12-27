@@ -23,10 +23,11 @@ from orch.git_fake import FakeGit
 from orch.merge_approval import flow_issue_of, returned_text
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL
-from test_autopilot_merge_queue import (FAILED, LOOK, MERGE_COMMIT, NOON, OLDER, OLDEST,
-                                        QUEUE_PART, RELEASE, TIP, Queue, SilentGh,
-                                        assert_sync_was_due, between, fixture_at_tip)
-from test_autopilot_status_file import OperationsGh
+from test_autopilot_merge_queue import (FAILED, LOOK, MERGE_COMMIT, NOON, NOT_FETCHED, OLDER,
+                                        OLDEST, QUEUE_PART, RELEASE, TIP, Claimless, Queue,
+                                        SilentGh, assert_sync_was_due, between, fixture_at_tip,
+                                        merged_with_none_next, released)
+from test_autopilot_status_file import OperationsGh, assert_running_as_on_origin, status
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
 BATCH_BRANCH = "refs/heads/orch-batch/main"
@@ -438,6 +439,97 @@ def test_no_batch_is_built_until_the_base_has_settled_after_a_merge(t):
     between(t, 2)
     [batch] = t.batches()
     assert t.held(batch) == [12, 13]
+
+
+def two_free_as_main_settles(t):
+    """PRs #12 and #14 approved, green and behind main, which has yet to settle after
+    the merge of merged_with_none_next, a second ago."""
+    merged_with_none_next(t)
+    t.behind(7, 12)
+    t.behind(9, 14)
+    t.after(1)
+
+
+def assert_told_as_settling(t):
+    """The status file says that main is given time to settle, and nothing else."""
+    [work] = status(t)["merge_queue"]["work"]
+    assert (work["base"], work["state"]) == ("main", "settling")
+
+
+def test_nothing_is_read_or_merged_for_a_batch_until_the_base_has_settled(t):
+    two_free_as_main_settles(t)
+
+    assert t.tick(gh_class=OperationsGh) == 0
+    assert LOOK not in t.gh.operations
+    assert (t.git.merged, t.git.origin, t.batches()) == ({}, {}, [])
+
+    released(t)
+    between(t, 2)
+    [batch] = t.batches()
+    assert t.held(batch) == [12, 14]
+
+
+def assert_merged_alone(t):
+    assert t.merged(12, 14) == [True, False]
+
+
+@pytest.mark.parametrize("change, assert_its_turn", [
+    (lambda t: t.approved(7, 12, tip=MERGE_COMMIT), assert_merged_alone),
+    (lambda t: None, assert_sync_was_due),
+], ids=["up to date", "behind"])
+def test_no_pr_has_its_turn_alone_until_the_base_has_settled_where_too_few_can_be_combined(
+        t, change, assert_its_turn):
+    two_free_as_main_settles(t)
+    t.seed.checks(14, "all", "failing")
+    change(t)
+
+    assert t.tick(gh_class=Claimless) == 0
+    assert t.merged(12, 14) == [False, False]
+    assert_told_as_settling(t)
+
+    t.after(30)
+    assert t.tick() == 0
+    assert t.batches() == []
+    assert_its_turn(t)
+
+
+def test_a_base_that_cannot_be_fetched_as_it_settles_is_warned_of_once_and_still_looked_at(
+        t, capsys, monkeypatch):
+    two_free_as_main_settles(t)
+    capsys.readouterr()
+
+    # Origin becomes unreachable as the checks of main's tip are read, which is once the
+    # step has fetched it.
+    before_first_call(monkeypatch, TickCountingGh, "commits_with_checks", lambda: t.git.seed(
+        "fetch_branch", "main", answer=GitFailure(128, "fatal: no route\n")))
+    assert t.tick() == 0
+    assert capsys.readouterr().err == NOT_FETCHED
+    assert_told_as_settling(t)
+
+    released(t)
+    assert QUEUE_PART in between(t, 2)
+    assert t.held(t.batches()[0]) == [12, 14]
+
+
+def test_a_lone_pr_up_to_date_with_its_base_is_merged_before_that_has_settled(t):
+    merged_with_none_next(t)
+    t.approved(7, 12, tip=MERGE_COMMIT)
+
+    t.after(1)
+    assert t.tick() == 0
+    assert t.merged(12) == [True]
+
+
+def test_a_base_that_fails_before_it_has_settled_is_told_as_failing(t, capsys):
+    t.unwatched()
+    two_free_as_main_settles(t)
+    t.seed.commit_checks(MERGE_COMMIT, FAILED)
+    capsys.readouterr()
+
+    assert t.tick() == 0
+    assert (t.batches(), t.merged(12, 14)) == ([], [False, False])
+    assert capsys.readouterr().err == (
+        "orch: the merge queue of main waits: its CI fails at %s: suite\n" % MERGE_COMMIT)
 
 
 # --- opening it -------------------------------------------------------------------
@@ -1133,6 +1225,15 @@ def test_a_claim_that_cannot_be_released_holds_back_none_of_the_others(t, capsys
     t.over(7)
     assert t.tick() == 0
     assert_none_claimed(t)
+
+
+def test_a_claim_a_batch_s_merge_leaves_held_started_when_the_claim_on_origin_says(t, capsys):
+    ready(t, capsys)
+    t.seed.fail_times("adapter_claim_delete", 1, "HTTP 500 push")
+    t.ticking()
+
+    assert t.tick() == 0
+    assert_running_as_on_origin(t, 7)
 
 
 # --- the branch after the merge ---------------------------------------------------

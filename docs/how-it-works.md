@@ -425,11 +425,13 @@ side checkout, and the tick files a sync request, whose session settles it. A
 sync that cannot reach `origin` or finds nothing to push is named in the log and
 tried again by the next tick. A sync that is refused, or an hour in which every
 sync came to one of those two, makes a **`sync` stop** on the issue, with the
-reason and no `orch:sync` (see **When it needs you**). The tick takes the
-issue's claim for the sync or the stop alone, and reads the PR and its issue
-once more under it: when the PR's head or base moved, it was approved for
-merging, or its issue is no longer one the tick looks at, the PR is left for the
-next tick. A PR whose earlier session has not yet exited is waited for.
+reason and no `orch:sync` (see **When it needs you**). The hour runs from the
+first of a run of such syncs; one that comes more than an hour after the last
+starts it again. The tick takes the issue's claim for the sync or the stop
+alone, and reads the PR and its issue once more under it: when the PR's head or
+base moved, it was approved for merging, or its issue is no longer one the tick
+looks at, the PR is left for the next tick. A PR whose earlier session has not
+yet exited is waited for.
 
 A tick makes at most one recovery sync per base branch, whatever that sync comes
 to, so after a breakage the red PRs are synced over the following ticks and
@@ -438,12 +440,16 @@ such as one that waits, gets a `ci` stop or has its claim held by another
 watcher, does not use that sync up, and the tick goes on to the next one.
 
 The hour is kept per PR and head commit, in a file under
-`.orchestrator/autopilot/recovery-wait/` in the main checkout. It ends when a
+`.orchestrator/autopilot/recovery-wait/` in the main checkout, which holds when
+the run of failed syncs began and when the last one failed. It ends when a
 sync pushes, conflicts or is refused, with the `sync` stop, and on a tick that
 finds the PR no longer due for a recovery sync or `auto-sync` off, so a later
-sync that does not get through starts a new one. A file that cannot be written
-or removed is named in the watcher's log; while it cannot be written, the syncs
-go on with no limit.
+sync that does not get through starts a new one. So does one more than an hour
+after the last that failed, as when the watcher was stopped in between, and one
+that finds the file lost or damaged. A file that cannot be written or removed is
+named in the watcher's log; while it cannot be written, a failed sync is judged
+by the run the file still holds, and with none there the syncs go on with no
+limit.
 
 A read that fails, or a notice that cannot be posted, is warned about in the
 log and tried again by the next tick.
@@ -823,7 +829,10 @@ is built on it, until its newest commit is one that came after the merge, or 30
 seconds have passed since the merge. The first tick, or run between two ticks
 (see below), that finds the base settled syncs the next PR. In a repo where
 nothing is pushed after a merge, or where GitHub's answer named no merge commit,
-the 30 seconds always pass; they are not a setting. The queues of other base
+the 30 seconds always pass; they are not a setting. While the base settles and
+is not failing, with two or more PRs free for a batch, no PR has its turn alone
+either, except one that goes before any batch: one whose turn has begun, or a
+suspect that is the only one of the half to test. The queues of other base
 branches go on. When the base cannot be fetched, the watcher's log says so and
 the base counts as not settled until the 30 seconds are over. The last merge
 into each base is kept in a file under `.orchestrator/autopilot/merge-settle/`
@@ -860,46 +869,51 @@ the queue goes on:
 | the base's running checks, when the PR's own failed | one hour |
 | a mergeability GitHub has not computed | one hour |
 | a first check on a PR that has none | `review ci`'s grace, 60 seconds |
-| a sync that reaches `origin` | one hour from the first that did not |
+| a sync that reaches `origin` | one hour from the first of a run that did not |
 
 The grace is never skipped here, even in a repo that shows no sign of CI, and
 `ORCH_CI_GRACE` in the watcher's environment changes it. The waits but the last
 share one clock per PR and head commit, started by the queue's own sync at the
 commit it pushed, or by the first tick that has to wait on that head once it is
-up to date with its base; the wait for a sync has one of its own. Each clock is
-a file under `.orchestrator/autopilot/merge-wait/` in the main checkout, or
-under `batch-wait/` beside it for a batch PR, where the rerun of a failed batch
-starts a new clock. The file also tells that a PR's turn has begun, so losing it
-can also let the PR join a batch. It is removed when the PR is merged, set aside
-or no longer approved, so removing `needs-human` starts a fresh wait. The clocks
-of a batch PR are removed by the next tick that finds that PR no longer open.
-Losing the file otherwise only starts the wait again. One that cannot be written
-or removed is named in the watcher's log; while it cannot be written, the queue
-waits. The clock of a batch's rerun is an exception to both: without it the
-batch PR's first clock counts on, or starts at the next wait where it has none
-yet, so the wait stays limited. Two more files in `batch-wait/` do not limit the
-batch's wait. The one of an Actions run whose rerun GitHub accepted times the
-grace before that rerun is asked for again, and keeps the batch waiting, up to
-its limit, where GitHub refuses that. Without it, the rerun may be asked for
-again at once, and the batch given up where GitHub refuses it. Without the one
-of a rerun GitHub did not answer, no wait changes. Once neither that file nor
-the rerun's clock is there, the status file tells the batch as waiting for CI,
-not for a rerun.
+up to date with its base; the wait for a sync has one of its own. That one runs
+from the first of a run of failed syncs, and a sync that fails more than an hour
+after the last failed one starts it again, so a longer stretch in which none was
+tried, as while the base is failing or the watcher is stopped, does not count.
+Each clock is a file under `.orchestrator/autopilot/merge-wait/` in the main
+checkout, or under `batch-wait/` beside it for a batch PR, where the rerun of a
+failed batch starts a new clock. The file also tells that a PR's turn has begun,
+so losing it can also let the PR join a batch. It is removed when the PR is
+merged, set aside or no longer approved, so removing `needs-human` starts a
+fresh wait. The clocks of a batch PR are removed by the next tick that finds
+that PR no longer open. Losing the file otherwise only starts the wait again.
+One that cannot be written or removed is named in the watcher's log; while it
+cannot be written, the queue waits, but for a failed sync whose clock on file
+has already run an hour: that PR is set aside. The clock of a batch's rerun is
+an exception to both: without it the batch PR's first clock counts on, or starts
+at the next wait where it has none yet, so the wait stays limited. Two more
+files in `batch-wait/` do not limit the batch's wait. The one of an Actions run
+whose rerun GitHub accepted times the grace before that rerun is asked for
+again, and keeps the batch waiting, up to its limit, where GitHub refuses that.
+Without it, the rerun may be asked for again at once, and the batch given up
+where GitHub refuses it. Without the one of a rerun GitHub did not answer, no
+wait changes. Once neither that file nor the rerun's clock is there, the status
+file tells the batch as waiting for CI, not for a rerun.
 
-Between two ticks, `autopilot watch` starts `orch.sh autopilot tick --queue`
-every 15 seconds, which does the queue's part alone, so a PR is merged within
-seconds of its CI finishing instead of on the next tick. The run looks once at
-each PR that the last tick, or the last such run, left waiting for its own
-checks or its mergeability, a PR just synced and a batch PR included, with one
-GitHub request per PR. Checks that are pending or not there yet, and a
-mergeability GitHub has not computed, are waited for on. When the checks that
-count have failed, for a batch PR once none is pending, or have passed and the
-mergeability is computed, or when the PR was closed, pushed to or lost
-`orch:merge`, the run checks the approvals and takes the queue's steps at once,
-as a tick does, and does nothing else of a tick but to write what they came to
-in the status file. A PR whose look failed, or whose look started this, is not
-looked at again at that head before the next tick. A pause for GitHub's API
-limits holds the looks; a usage limit does not.
+Between two ticks, `autopilot watch` checks every 15 seconds whether there is
+anything to look at, and only then starts `orch.sh autopilot tick --queue`. That
+does the queue's part alone, so a PR is merged within seconds of its CI
+finishing instead of on the next tick. The run looks once at each PR that the
+last tick, or the last such run, left waiting for its own checks or its
+mergeability, a PR just synced and a batch PR included, with one GitHub request
+per PR. Checks that are pending or not there yet, and a mergeability GitHub has
+not computed, are waited for on. When the checks that count have failed, for a
+batch PR once none is pending, or have passed and the mergeability is computed,
+or when the PR was closed, pushed to or lost `orch:merge`, the run checks the
+approvals and takes the queue's steps at once, as a tick does, and does nothing
+else of a tick but to write what they came to in the status file. A PR whose
+look failed, or whose look started this, is not looked at again at that head
+before the next tick. A pause for GitHub's API limits holds the looks; a usage
+limit does not.
 
 After a merge, the same command also looks whether the base has settled, with a
 `git fetch` and no GitHub API call. The first run that finds it settled checks
@@ -910,8 +924,10 @@ is named in the log and tried again by the next run.
 
 What there is to look at, the PRs waited for and the bases that have yet to
 settle, is kept in `.orchestrator/autopilot/queue-look` in the main checkout.
-Losing that file only means that nothing is looked at before the next tick, and
-one that cannot be written or removed is named in the log.
+The file is there only while there is something to look at, and the watch starts
+the command only while the file is there. Losing it only means that nothing is
+looked at before the next tick, and one that cannot be written or removed is
+named in the log.
 
 Where a scheduler runs the ticks instead of `autopilot watch`, there are no such
 looks: the next tick does it all (see **Running it**).
@@ -1245,15 +1261,19 @@ Run `orch.sh autopilot watch [--every <seconds>]` (60 seconds by default), or
 have a scheduler (cron or similar) call `orch.sh autopilot tick`.
 
 `autopilot watch` waits `<seconds>` from the end of one tick to the start of the
-next. In that pause it starts `orch.sh autopilot tick --queue` every 15 seconds,
-which looks at the PRs the merge queue waits for and at the bases yet to settle
-after a merge (see **Lifecycle**). It never runs two at once, nor one beside a
-tick: one that takes longer than the pause delays the next tick until it has
+next. In that pause it checks every 15 seconds whether the last tick or look
+left anything to look at, and starts `orch.sh autopilot tick --queue` only where
+one did: that looks at the PRs the merge queue waits for and at the bases yet to
+settle after a merge (see **Lifecycle**). While the queue waits for nothing, no
+process is started between two ticks. It never runs two at once, nor one beside
+a tick: one that takes longer than the pause delays the next tick until it has
 ended. One that fails is named in the watcher's log and the watch goes on. The
 15 seconds are not a setting, and with `--every` at 15 or below there are no
 looks. A scheduler that runs the ticks gets none either, so there the queue
 moves only on a tick. Stopping the watch also stops the tick or the look it is
-running.
+running. The watch reads where the main checkout is once, as it starts, and
+exits with an error where it cannot. Restart it after moving the main checkout:
+until then its ticks go on, but there are no looks.
 
 The **pickup rule**: open, neither `orch:running` nor `needs-human`, and either
 a phase label other than `orch:done` with no open blocker, or `orch:done` with a
@@ -1458,10 +1478,12 @@ or accept it, then remove `needs-human`):
   flow at `done` (see **Lifecycle**) was refused, for one of the reasons above
   or because this host has no side checkout for the issue, or that checkout is
   on another branch than the PR's or records another base; or for an hour no try
-  got through, such as when `origin` cannot be reached. This `sync` stop has no
-  `orch:sync`, since no session was asked for, and its comment gives the reason.
-  Removing the label has the next tick try the sync again, at the same head
-  commit too, for as long as the PR is due for one;
+  got through, such as when `origin` cannot be reached, counted from the first
+  of a run of failed tries, one more than an hour after the last failed one
+  starting it again. This `sync` stop has no `orch:sync`, since no session was
+  asked for, and its comment gives the reason. Removing the label has the next
+  tick try the sync again, at the same head commit too, for as long as the PR is
+  due for one;
 - a dropped intent after a pushed sync: a resolver of the sync dropped an
   intent. Removing the label accepts the drops (restore a rejected one on the
   branch first). A PR approved for merging then goes on in the merge queue and
@@ -1605,7 +1627,7 @@ tick there with exit 0.
 | `orch.sh autopilot settings` | Print the setting names, one per line, in the order `show` lists them; reads no config and validates nothing. |
 | `orch.sh autopilot start <issue> <plan-file>` | Post the plan comment and add `orch:spec`; prints the comment's URL and the label added on success, then `waits for #<m>,...` when the issue has open blockers; nothing on stdout on a failure. Refuses issues that wait for each other, naming the chain, with nothing posted. |
 | `orch.sh autopilot candidates [<n>... \| --all \| --limit <k>]` | List, one line per issue, whether a quick autopilot may send it (`eligible none`, `move` or `override`) or why not (`skip <reason>`). A blocked issue stays eligible, and its line ends in its open blockers (`6522 eligible move waits #6521`). Writes nothing. |
-| `orch.sh autopilot watch [--every <seconds>]` | Run the watcher, a tick every `<seconds>`, with `tick --queue` every 15 seconds between two ticks. |
+| `orch.sh autopilot watch [--every <seconds>]` | Run the watcher, a tick every `<seconds>`, with `tick --queue` every 15 seconds between two ticks while there is something for it to look at. |
 | `orch.sh autopilot tick` | Run the watcher once. |
 | `orch.sh autopilot tick --queue` | Between two ticks, look at the approved PRs and batch PRs the last tick left waiting for their CI or mergeability, and with a `git fetch` at the base branches that have yet to settle after a merge, and run the merge queue alone where a PR is ready, failed or changed, or a base has settled. Makes no GitHub call when no PR is waiting and no base has settled. |
 | `orch.sh autopilot questions` | List the repo's open `needs-human` autopilot issues: issue, kind (`question`, `replied` or `stop`), phase (`sync`, `merge` or `ci` for a stop at `orch:done`, `base` for a base stop at any phase) and comment URL. |
@@ -1766,8 +1788,10 @@ the session's marker file when
 changing. The guard arms on Claude Code and on Antigravity. On Antigravity
 it covers `agy`'s write and edit tools, guards the root session's subagents
 too, and lifts on a `read_file` of this plugin's own
-`orch-quick-implement/SKILL.md` or a prompt naming `/orch-quick-implement`;
-its deny names that file and `/orch-flow` (ADR-0072). Through T3 Code it arms
+`orch-quick-implement/SKILL.md` by a path that, as the call gives it, names
+`orch-quick-implement`, or on a prompt naming `/orch-quick-implement`; a read
+through an alias that does not name it may leave the guard armed. Its deny
+names that file and `/orch-flow` (ADR-0072). Through T3 Code it arms
 only from a workspace install at `.agents/plugins/orchestrator/`. The guard
 does not arm on Junie (ADR-0025): there the planning message and the
 snippet's standing planning section steer planning away from source edits,

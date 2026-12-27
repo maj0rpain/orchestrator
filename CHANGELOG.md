@@ -1,5 +1,71 @@
 # Changelog
 
+## 7.15.35
+
+In the watcher's status file, and so on the dashboard, a claim that a step of a tick leaves held is now shown with the claim's own start, the one the claim on origin has (#7003). Before, it was the time at which the tick recorded the claim, a little later. Two rare cases differ too, both on an issue whose claim was freed while the tick ran and which a step of the same tick then claimed. Where the step released its claim, the issue is no longer listed as running, and waits in up next for the next tick. Where that claim stayed held, the issue is listed as running once, not twice. Inside the watcher, what the steps of a tick share, the claims held among it, now stands in one record. Which steps the watcher takes, and its messages, claims, labels and comments, do not change.
+
+## 7.15.34
+
+The watcher judges the turn of a PR that is up to date with its base from one look at the PR, the same request it makes between two ticks and as it builds a merge batch (#6995). It asked GitHub up to three times before: for the required checks, for every check where none is required, and for whether the PR can be merged. A merge, which is judged once before the claim and once under it, now takes two of these requests where it took four to six, and a PR's checks and its mergeability are of one moment. What the merge queue waits for, merges, sets aside and says does not change.
+
+## 7.15.33
+
+An idle watcher starts no process between two ticks any more (#6989). `orch.sh autopilot watch` started a whole `orch.sh autopilot tick --queue` every 15 seconds, also when the merge queue waited for nothing. It now checks every 15 seconds for the file that says what there is to look at, `.orchestrator/autopilot/queue-look` in the main checkout, and starts the command only while the file is there. The file is written only when it names a PR waited for or a base branch yet to settle, no longer for PRs that are done with until the next tick. PRs the queue waits for are looked at as often as before.
+
+Three things differ besides. A watch started where the checkouts cannot be read says so and exits 1, where it ran on while each tick failed. A settings error that appears while there is nothing to look at is reported by the next tick, not by a failed look. And where the main checkout is moved while a watch runs, there are no looks until the watch is restarted; its ticks go on.
+
+## 7.15.32
+
+The watcher no longer gives a PR up after two failed syncs that lie far apart (#6985). The hour after which it stops the issue, in the merge queue and for a recovery sync, ran by wall clock from the first failed sync, so time in which no sync was tried - the base was failing, the watcher was stopped, its host was suspended - counted as failing. Now a sync that fails more than an hour after the last failed one starts the hour again and is tried again by the next tick. A PR whose syncs do fail for an hour is still given up, with the same words. A wait file written before this change starts its hour again once.
+
+## 7.15.31
+
+The hooks' shared check for a prompt that names an entry point, `names_entry_point`, now takes the prompt, the names and an optional exact command, and builds the entry pattern from them itself (#7000). Before, each caller also passed a function that built the pattern, which could have been built from other names than the ones it passed. When a hook sends the planning message or lifts the edit guard does not change.
+
+## 7.15.30
+
+Each host's tool names now stand on its row of the host table, `HOSTS` in `scripts/orch_py/orch/host.py`: its ask tool and, for Antigravity, its read, shell, write and edit tools (#7001). The hooks, the agent noun's tool map and the docs linter read them from there; before, each spelled its own copies. A new test compares the tool matchers of Antigravity's root `hooks.json` with that row, so a name changed on one side alone fails the suite. What the hooks answer, what an agent copy holds and what the docs linter reports do not change.
+
+## 7.15.29
+
+A command that keeps the plugin's directories out of `git status` now refuses, with `orch: could not find the clone's git common directory`, when git does not say where that directory is (#6987). Before, on a git older than 2.31, which has no `--path-format` option, it wrote the exclude lines into a junk directory it made in the checkout and reported success. When the read failed, it tried to write `/info/exclude`. Doctor's git-exclude check now warns that the lines are missing even when such a junk file holds them, and the edit guard no longer takes git's unusable answer for a path. A junk directory an earlier run left is not removed. Where git names the directory, nothing changes.
+
+## 7.15.28
+
+Five kinds of `orch.sh` command ask GitHub or git once where they asked several times (#6993). `pr release` reads the state of the referenced issues alone, 100 to a request, in place of every open issue of the repo. `issue labels` reads all its issues the same way. `issue block` and `issue unblock` read each `--by` issue once. `issue next` takes each ready issue's blockers from its one listing. `ticket reclaim` takes the state of each listed ticket from the sub-issue listing, and reads git's worktree list once for all it finds left over; `ticket merge` and the discard of a ticket worktree still make their own read.
+
+Two answers change. `issue labels` prints every line or none: a failed read prints nothing, and a number that is no issue, a PR's included, is refused by name. `issue next` passes over an issue with an open blocker in another repository, as the watcher and quick autopilot do, where it could stop with exit 2 before.
+
+## 7.15.27
+
+An origin URL that carries a query, a fragment or any other character no GitHub host, owner or repo name can hold no longer resolves to a repo (#6988). With origin `https://github.com/o/r?access_token=XYZ`, `orch.sh repo show` printed the query, credential included, and every `gh` call failed on gh's own format error. Now every command that needs a repo ends with "no GitHub repo to work on", which names `GH_REPO` as the way out and prints nothing of the URL. Every proper clone URL resolves as before, and so does an SSH Host alias, however it is spelled. The autopilot container's check of `REPO` relies on the same parser instead of a guard of its own, and its messages keep their wording.
+
+## 7.15.26
+
+After the watcher has merged a PR, it no longer builds a merge batch on the base branch before that base has settled, only to throw it away (#6996). The merge queue's step there now ends as soon as it finds the base unsettled, which saves a GitHub read and several git processes for each approved PR, and leaves no unused merge commits in the clone. The batch, also that of the first half of a failed batch's suspects, is built once, when the base has settled. While a base that is not failing settles, with two or more PRs free for a batch, a PR whose turn has not begun is no longer merged alone; it waits for the base, at most 30 seconds after the merge.
+
+## 7.15.25
+
+When the watcher stops an issue whose session died holding its claim, the stop now names and quotes only that session's own log (#6977). Before, when the session died before it opened a log, the stop named the log of an earlier session of the same issue and phase, and could quote that log's last words as the reason. Such a stop now says "no session log", in agreement with the history file.
+
+Finding triage now creates a triage label the repo lacks before it applies it (#6984). On a repo with no `ready-for-human` label, `finding-triage apply <n> ready-for-human` posted its comment and then died at the relabel, so the finding stayed in `needs-triage` under a comment saying it was triaged, and every rerun died the same way; `ready-for-agent` and `wontfix` did too. A new `finding-triage bundle` whose state label the repo lacked could not be created. Both now create the missing label, under the repo's own name for the role, before their first other write, as they already did for the category label. A label the repo has is never changed, and a finding left half-triaged is finished by running the same `apply` again, with no second comment.
+
+The quick-implementation hook now returns at once, without decoding its payload, on a call that does not name `orch-quick-implement`, so other Skill calls on Claude Code, and most model calls and file reads on Antigravity, no longer pay for a JSON parse (#6999). On Antigravity, a read of the plugin's `orch-quick-implement/SKILL.md` through a symlink whose path does not name the skill may no longer lift the edit guard: the guard then stays armed, and its refusal names the absolute path whose read lifts it. A read through a symlinked plugin root still lifts it. The rule that a JSON `\u` escape can spell any name, so a payload holding one is always parsed, is now stated once, in the hooks' shared core module, and the Bash hook, the grilling hook, the edit guard and the paste guard use it with no change in what they decide.
+
+The docs linter gives one answer for a file it could not read, whichever rule needed the file (#7002). A missing file is reported as `<path>: missing`, and an unreadable one as `<path>: could not be read, so <what> is unchecked`. Before, many rules read such a file as an empty one and reported headings, steps or tokens it lacks, and three rules over `docs/host-capabilities.md` reported nothing, so an unchecked file passed. A rule that compares files with each other reports only the files it could not read. What the linter reports when it can read every file does not change.
+
+## 7.15.24
+
+The dashboard reads an autopilot's session history again only once the file has changed (#6992). Before, every open page made the server read each history in full, and work out its done flows and its titles, every 10 seconds, although a history changes only when a session ends. The server now keeps what each volume's history told until the file's size or modification time changes, and forgets it when the volume is gone. What the page shows does not change.
+
+## 7.15.23
+
+A failed `ticket-worktree add` no longer says it removed the ticket branch when git refused to (#6986). When git refuses to take the new ticket worktree or its branch back out, the message now says what is still there, gives git's reason and names the commands that clear it, so the add can be run again. Nothing is removed with force. When everything was taken back out, the message is the same as before.
+
+A base branch that runs no CI of its own no longer costs 20 GitHub requests each time the watcher or `orch.sh review base-ci` reads its CI (#6990). One request now first tells which of the base's 20 newest commits have any check, and only those commits have their checks read, so such a base costs one request a reading. Commits without checks between checked ones, such as release commits, are passed without a request each too. A base whose newest commit can be judged at once costs two requests instead of one. Every verdict, message and exit code stays as it was.
+
+A waiting `verification run` call reads whether its runner is still alive at most about once a second, plus once when its block is spent, instead of at every poll interval (#6991). On a machine with no `/proc` (macOS) each of those reads starts a `ps`, so a waiting call now starts about one a second instead of five. A finished run is delivered as quickly as before; a runner that died leaving no status is noticed up to about a second later, and is never reported as still running.
+
 ## 7.15.22
 
 `orch.sh state set` checks the value against the key it is stored under before it writes (#6978). `issue` and `budget` take a plain number of 1 or more, or `null`, and `flake_rerun_used` takes `true` or `false`. Any other value is refused with `state set <key> wants <shape>, got: <value>`, and `state.json` is left as it was. A mistyped value used to be stored as text: `state set budget three` made the review loop run the default 5 iterations without a message, and `state set issue '#12'` let the flow leave the spec phase and die later.

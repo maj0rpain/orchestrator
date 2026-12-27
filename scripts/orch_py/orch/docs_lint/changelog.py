@@ -24,9 +24,10 @@ from collections import Counter
 from typing import List, Mapping, NamedTuple, Optional, Tuple, Union
 
 from orch.branch import BATCH_BRANCH_PREFIX
-from orch.common import SPACE, file_lines, lines_of
+from orch.common import SPACE, lines_of
 from orch.docs_lint.checks import Check, Run, nothing
-from orch.docs_lint.markdown import NotRead, md_section, read_file, unread_finding
+from orch.docs_lint.markdown import (NotRead, judge_files, md_section, read_file,
+                                     unread_finding)
 from orch.gh import GhFailed, adapter
 from orch.git import Git, GitFailure
 from orch.markdown import unfenced_lines
@@ -48,38 +49,55 @@ def version_field(lines: List[str]) -> str:
     return ""
 
 
-def scan_changelog(root: str) -> List[str]:
-    """.antigravity-plugin/plugin.json matches .claude-plugin/plugin.json,
-    the CHANGELOG's first ## heading is exactly ## <version>, its section is
-    non-empty, and no other ## <version> heading for that version exists. A
-    line inside a fenced code block is no heading (unfenced_lines). A
-    CHANGELOG that exists but cannot be read gets its failed-read line in
-    place of the checks on its entries."""
-    version = version_field(file_lines(os.path.join(root, PLUGIN_JSON)))
-    if not version:
-        return [PLUGIN_JSON + ": no version"]
-    found = []
-    other = version_field(file_lines(os.path.join(root, ANTIGRAVITY_JSON)))
-    if not other:
-        found.append(ANTIGRAVITY_JSON + ": no version")
-    elif other != version:
-        found.append("%s: version is '%s', not '%s' (%s)" % (ANTIGRAVITY_JSON, other, version,
-                                                               PLUGIN_JSON))
-    heading = "## " + version
+def _antigravity_drift(root: str, version: str) -> List[str]:
+    """One line when .antigravity-plugin/plugin.json has no version, or one
+    that is not <version>, .claude-plugin/plugin.json's."""
+    def judge(path: str, lines: List[str]) -> List[str]:
+        other = version_field(lines)
+        if not other:
+            return [path + ": no version"]
+        if other != version:
+            return ["%s: version is '%s', not '%s' (%s)" % (path, other, version, PLUGIN_JSON)]
+        return []
+
+    return judge_files(root, (ANTIGRAVITY_JSON,), "its version", judge)
+
+
+def _entry_breaks(root: str, heading: str) -> List[str]:
+    """Each way the CHANGELOG's entry for <heading>, `## <version>`, is off
+    scan_changelog's rule. A missing CHANGELOG's line names the entry it
+    lacks."""
     log = read_file(root, CHANGELOG)
     if log is NotRead.MISSING:
-        return found + ["%s: missing, so it has no %s entry" % (CHANGELOG, heading)]
+        return ["%s: missing, so it has no %s entry" % (CHANGELOG, heading)]
     if log is NotRead.UNREAD:
-        return found + [unread_finding(CHANGELOG, "its %s entry" % heading)]
+        return [unread_finding(CHANGELOG, "its %s entry" % heading)]
     headings = [line.rstrip(SPACE) for _, line in unfenced_lines(log) if line.startswith("## ")]
     top = headings[0] if headings else ""
     if top != heading:
-        return found + ["%s: top entry is '%s', not '%s'" % (CHANGELOG, top or "none", heading)]
+        return ["%s: top entry is '%s', not '%s'" % (CHANGELOG, top or "none", heading)]
+    found: List[str] = []
     if not any(_NOT_BLANK.search(line) for line in md_section(log, heading) or []):
         found.append("%s: the %s entry is empty" % (CHANGELOG, heading))
     if headings.count(heading) > 1:
         found.append("%s: more than one %s entry" % (CHANGELOG, heading))
     return found
+
+
+def scan_changelog(root: str) -> List[str]:
+    """.antigravity-plugin/plugin.json matches .claude-plugin/plugin.json,
+    the CHANGELOG's first ## heading is exactly ## <version>, its section is
+    non-empty, and no other ## <version> heading for that version exists. A
+    line inside a fenced code block is no heading (unfenced_lines). A
+    .claude-plugin/plugin.json that is not read, or has no version, gives its
+    line alone, since both other files are judged by its version."""
+    def judge(path: str, lines: List[str]) -> List[str]:
+        version = version_field(lines)
+        if not version:
+            return [path + ": no version"]
+        return _antigravity_drift(root, version) + _entry_breaks(root, "## " + version)
+
+    return judge_files(root, (PLUGIN_JSON,), "its version", judge)
 
 
 class _Unread(NamedTuple):
