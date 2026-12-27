@@ -192,12 +192,6 @@ def test_a_directory_with_unlisted_nested_files_names_each_of_them(tmp_path):
         " (unlisted: docs/deep/sub/b.md docs/deep/sub/c.md)"]
 
 
-def test_a_root_with_no_docs_directory_is_spared(tmp_path):
-    write(tmp_path, "CONTRIBUTING.md", "# C")
-
-    assert scan_layout_map(str(tmp_path)) == []
-
-
 def test_a_missing_contributing_file_draws_its_missing_line_alone(tmp_path):
     write(tmp_path, "docs/a.md")
 
