@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.19
+
+The failing commit by which the watcher judges a base breakage carries the accepted reruns it was chosen by, and whether an Actions run counts as rerun is asked of the run and its checks everywhere (#6943). It bundles #6922 and #6923. What the watcher reruns, waits for, prints, records and files does not change.
+
 ## 7.15.18
 
 A usage pause file that cannot be read no longer stops the watcher's tick from reading the `needs-human` issues for the status file, a read that a usage pause does not hold (#6885). Nor does the tick say any more that the status file keeps its last `needs-human` issues because of a pause file that read does not need: the usage pause's, an early pause's while the GitHub limit pause holds, or the graphql pool's early pause's while the core pool's holds. It still names a file it cannot read where it needs it. The rule on which pauses hold this read and the merge queue's looks between two ticks now stands in one predicate.
