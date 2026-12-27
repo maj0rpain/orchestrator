@@ -7,8 +7,14 @@ begin's guard and working-directory reset each have one right answer, so
 they live here rather than in skill prose. It reads state.json only when one
 exists (the Flow state reader, orch/flow_state.py), in one read of the flow's
 phase and issue, and never writes it: the issue number is the caller's, and
-the guard only compares. With --carry, given on rounds 2 and later, the reset
-keeps what a round hands the next (orch/spec_round.py's dir_reset).
+the guard only compares. Every refusal comes before any write. After the guard
+it asks the round's owner (orch/spec_round.py's Round) where the directory's
+round stands: one whose apply died, its answer saved, is refused, naming what
+landed, the resume and how to drop the round; an unfinished one whose writes
+landed with no saved answer to resume them starts over, with a warning naming
+what landed. It adds the plugin's git exclude lines before the reset, as no
+init may have run in the clone. With --carry, given on rounds 2 and later, the
+reset keeps what a round hands the next (orch/spec_round.py's dir_reset).
 
 wait is the session's one blocking call for a round's lenses, run in the
 response that starts them, so a lens's hand-back queues behind it instead of
@@ -57,6 +63,7 @@ from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, err_line
                          require_poll_knobs, rm_f_or_die, stdout_write, text_file_write, warn)
 from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import adapter_of
+from orch.git_helpers import exclude_orch_dirs
 from orch.handoff import handoff_store
 from orch.host import flow_cmd
 from orch.markdown import code_block
@@ -65,9 +72,9 @@ from orch.root import working_directory
 from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Edited, Violations, lens_known,
                                     lens_state_line, validate)
 from orch.spec_review_tickets import Tickets, TicketsOffline, tickets_parse
-from orch.spec_round import (ROUND_BATCH, ROUND_COMMENTS, ROUND_GLOSSARY, ROUND_MAP, ROUND_SETTLED,
-                             ROUND_SPEC, ROUND_TICKETS, ROUND_VIEW, Round, dir_reset, in_flow,
-                             rounds_dir)
+from orch.spec_round import (ROUND_APPLIED_LOG, ROUND_APPLY_ANSWER, ROUND_BATCH, ROUND_COMMENTS,
+                             ROUND_GLOSSARY, ROUND_MAP, ROUND_SETTLED, ROUND_SPEC, ROUND_TICKETS,
+                             ROUND_VIEW, Round, RoundState, dir_reset, in_flow, rounds_dir)
 from orch.wait import StoredTotal, still_running, wait_block
 
 TYPE_CHECKING = False
@@ -96,9 +103,12 @@ def _knob(env: Mapping[str, str], knob) -> str:
     return env.get(name, "") or default
 
 
-def begin(argv: List[str], env: Mapping[str, str], root: str) -> int:
+def begin(argv: List[str], git, env: Mapping[str, str], root: str) -> int:
     """`spec-review begin <n> [--carry]`: prints <root>/.orchestrator/
-    spec-review/<n>/, reset, unless an active flow holds issue <n>."""
+    spec-review/<n>/, reset, unless an active flow holds issue <n> or the
+    round there is applying; a stranded round is warned of first. The
+    plugin's directories are git-excluded through the git adapter <git>
+    before the reset."""
     if len(argv) == 2:
         if argv[1] != "--carry":
             die(BEGIN_USAGE)
@@ -126,6 +136,19 @@ def begin(argv: List[str], env: Mapping[str, str], root: str) -> int:
     # Built from the validated number alone, so the wipe stays inside
     # spec-review/.
     directory = "%s/%s/spec-review/%s" % (root, ORCH_DIR_NAME, issue)
+    this_round = Round(directory)
+    round_state = this_round.state()
+    if round_state is RoundState.APPLYING:
+        die("%s holds the answer of an apply that died - already landed: %s; run spec-review"
+            " apply %s --resume --round <k>/<n> to finish the round, or delete %s and run"
+            " spec-review begin again to drop it, along with the settled file and the code map"
+            " earlier rounds of the review left there"
+            % (this_round.path(ROUND_APPLY_ANSWER), this_round.landed(), directory, directory))
+    exclude_orch_dirs(git)
+    if round_state is RoundState.STRANDED:
+        warn("%s records writes that already landed: %s, but no saved answer resumes them -"
+             " starting the round over"
+             % (this_round.path(ROUND_APPLIED_LOG), this_round.landed()))
     dir_reset(directory, carry=carry)
     stdout_write(directory + "/\n")
     return 0
@@ -571,4 +594,4 @@ def run(
         return wait(argv[1:], env, root, clock, sleep)
     if op == "prompt":
         return prompt(argv[1:], gh_of, env, root)
-    return begin(argv[1:], env, root)
+    return begin(argv[1:], context.git, env, root)

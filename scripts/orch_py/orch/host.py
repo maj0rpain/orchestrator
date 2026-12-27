@@ -1,7 +1,9 @@
 """The host table and the host orch.sh runs under. The host table, HOSTS,
 holds one frozen Host row per host, keyed by CLAUDE, JUNIE and ANTIGRAVITY:
-every per-host fact the plugin uses, beside the no-host defaults for when no
-host is known. host_detect gives the host orch.sh runs under as its raw
+every per-host fact the plugin uses, the names of the host's tools among
+them, but for the facts only the agent noun uses, such as agy's search tools,
+which stay in that noun (orch.agent). Beside it are the no-host defaults for
+when no host is known. host_detect gives the host orch.sh runs under as its raw
 value, and its known-host companion, known_host, that host's row, or None
 when no host is detected or ORCHESTRATOR_HOST names no row. hook_host gives
 the host a hook serves: Antigravity when hook.py's `--host` names it, else
@@ -54,10 +56,24 @@ Host = namedtuple("Host", (
     "plugin_root_unset",
     # The host's skills-only install remedy lines.
     "install_lines",
+    # The tool the host asks the human a question with.
+    "ask_tool",
+    # The host's read, shell, write and edit tools. None means the plugin
+    # reads no such name from this host's row, not that the host lacks the
+    # tool.
+    "read_tool",
+    "shell_tool",
+    "write_tool",
+    "edit_tool",
+    # The names of the host's further tools that write or edit a file, beside
+    # write_tool and edit_tool. () means, as None does above, that the plugin
+    # reads no such name from this host's row.
+    "more_edit_tools",
 ))
 Host.__doc__ = (
     """One host's row of the host table: every per-host fact the plugin
-    uses. No field has a default, so a row missing one is a TypeError where
+    uses, but for those only the agent noun uses, which stay in orch.agent.
+    No field has a default, so a row missing one is a TypeError where
     it is defined."""
 )
 
@@ -79,6 +95,12 @@ HOSTS: Mapping[str, Host] = MappingProxyType({row.key: row for row in (
             "Claude Code: /plugin marketplace add maj0rpain/orchestrator",
             "             /plugin install orchestrator@orchestrator",
         ),
+        ask_tool="AskUserQuestion",
+        read_tool=None,
+        shell_tool=None,
+        write_tool=None,
+        edit_tool=None,
+        more_edit_tools=(),
     ),
     Host(
         key=JUNIE,
@@ -93,6 +115,12 @@ HOSTS: Mapping[str, Host] = MappingProxyType({row.key: row for row in (
             "Junie:       install maj0rpain/orchestrator as a Junie extension"
             " (unverified)",
         ),
+        ask_tool="ask_user",
+        read_tool=None,
+        shell_tool=None,
+        write_tool=None,
+        edit_tool=None,
+        more_edit_tools=(),
     ),
     Host(
         key=ANTIGRAVITY,
@@ -107,6 +135,13 @@ HOSTS: Mapping[str, Host] = MappingProxyType({row.key: row for row in (
         install_lines=(
             "Antigravity: agy plugin install <path-to-orchestrator-clone>",
         ),
+        ask_tool="ask_question",
+        read_tool="read_file",
+        shell_tool="run_command",
+        write_tool="write_file",
+        edit_tool="edit_file",
+        more_edit_tools=("replace_file_content", "multi_replace_file_content",
+                         "write_to_file"),
     ),
 )})
 

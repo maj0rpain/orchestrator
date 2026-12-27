@@ -62,7 +62,7 @@ from orch.filed_finding import (
     category_label,
     filing_labels_ready,
     finding_location_ok,
-    needs_triage_label,
+    triage_role_label,
 )
 from orch.gh import adapter, gh_or_die
 from orch.git import GitFailure, git_reason
@@ -937,7 +937,7 @@ def audit_file(argv: List[str], gh, git) -> int:
             continue
         if triage is None:
             triage = TriageLabels(git.toplevel).label("needs-triage")
-            filing_labels_ready(gh, [needs_triage_label(triage)]
+            filing_labels_ready(gh, [triage_role_label("needs-triage", triage)]
                                 + [category_label(category) for category in categories])
         made = gh_or_die("create the issue", gh.issue_create, finding.title,
                          labels=[triage, finding.category], body=bodies[n] + "\n\n")

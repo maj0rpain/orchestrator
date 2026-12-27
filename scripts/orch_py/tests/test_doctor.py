@@ -1033,6 +1033,18 @@ def test_the_git_exclude_check_names_only_the_missing_lines(
     assert run.code == 0
 
 
+def test_with_no_common_directory_the_git_exclude_check_warns_that_every_line_is_missing(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    git = checkout_git(tmp_path)
+    git.seed("git_common_dir", answer=None)
+
+    run = orch_doctor(capsys, seed, tmp_path, "--env", git=git)
+
+    assert "\nwarn  .orchestrator/, .scratch/ not git-excluded - " in repo_config(run)
+    assert run.code == 0
+
+
 def test_running_the_git_exclude_remedy_clears_the_warning(capsys, seed, tmp_path):
     repo = tmp_path / "clone"
     git_repo(repo)

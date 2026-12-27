@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (ABSENT, CHECKOUT, FOREIGN_BLOCKER, FOREIGN_PARENT_NONE, GH_502, checkout,
+from conftest import (ABSENT, CHECKOUT, FOREIGN_PARENT_NONE, GH_502, checkout,
                       comments_answer, git_repo, labels_doc, move_elsewhere, orch_issue,
                       write_labels_doc)
 from orch import audit, issue
@@ -37,6 +37,7 @@ def test_labels_prints_several_issues_in_the_order_named(seed, capsys):
     seed.issue(90, "open", "bug", "orch:running")
     seed.issue(91, "closed", "ready-for-agent")
     seed.issue(92, "open")
+    seed.fail("adapter_issue_state_labels")
 
     assert orch_issue(seed, "labels", "92", "90", "91") == 0
     assert capsys.readouterr().out == (
@@ -44,9 +45,18 @@ def test_labels_prints_several_issues_in_the_order_named(seed, capsys):
     )
 
 
+def test_labels_prints_each_number_as_given_a_repeated_one_repeated(seed, capsys):
+    seed.issue(90, "open", "bug")
+    seed.issue(91, "closed")
+
+    assert orch_issue(seed, "labels", "090", "91", "90", "91") == 0
+    assert capsys.readouterr() == (
+        "090 open bug\n91 closed\n90 open bug\n91 closed\n", "")
+
+
 def test_labels_refuses_a_number_that_is_not_plain_before_any_read(seed, capsys):
     seed.issue(90, "open", "bug")
-    seed.fail("adapter_issue_state_labels")
+    seed.fail("adapter_issues_state_labels")
 
     assert orch_issue(seed, "labels", "90", "abc") == 1
     assert capsys.readouterr() == ("", (
@@ -55,17 +65,29 @@ def test_labels_refuses_a_number_that_is_not_plain_before_any_read(seed, capsys)
     ))
 
 
-def test_a_failed_labels_read_dies_after_the_lines_already_printed(seed, capsys):
+def test_a_failed_labels_read_prints_no_line(seed, capsys):
     seed.issue(90, "open", "bug", "orch:running")
     seed.issue(91, "closed")
-    seed.issue(92, "open")
-    seed.fail_after("adapter_issue_state_labels", 1, GH_502)
+    seed.fail("adapter_issues_state_labels", GH_502)
 
-    assert orch_issue(seed, "labels", "90", "91", "92") == 1
+    assert orch_issue(seed, "labels", "90", "91") == 1
     assert capsys.readouterr() == (
-        "90 open bug, orch:running\n",
-        "orch: gh could not read issue #91: HTTP 502: Bad Gateway\n",
-    )
+        "", "orch: gh could not read the labels of the named issues: HTTP 502: Bad Gateway\n")
+
+
+@pytest.mark.parametrize("named, refused", [
+    (("90", "99"), "99"),
+    (("90", "62"), "62"),
+    (("90", "99", "98"), "99"),
+], ids=["an unknown number", "a PR's number", "two missing numbers"])
+def test_labels_refuses_the_first_number_that_is_no_issue_printing_nothing(
+        seed, capsys, named, refused):
+    seed.issue(90, "open", "bug")
+    seed.issue(62, "open")
+    seed.pull(62)
+
+    assert orch_issue(seed, "labels", *named) == 1
+    assert capsys.readouterr() == ("", "orch: #%s is not an issue of this repo\n" % refused)
 
 
 # --- issue ready -------------------------------------------------------------
@@ -158,6 +180,10 @@ def test_next_is_the_oldest_open_ready_issue_with_no_phase_label_parent_or_open_
     titled(seed, 108, "Blocker", "open", "needs-triage")
     seed.sub_issue(106, 102)
     seed.blocked_by(103, 108)
+    # The listing answers it all: a read of any one issue would fail the command.
+    for operation in ("issue_parent", "issue_blockers", "blockers", "issue_flow_row",
+                      "issue_state", "issue_state_labels"):
+        seed.fail("adapter_" + operation, GH_502)
 
     assert orch_issue(seed, "next") == 0
     assert capsys.readouterr() == ("106\tThe parent\n", "")
@@ -181,22 +207,17 @@ def test_an_issue_whose_only_blocker_is_closed_is_next(seed, capsys):
     assert capsys.readouterr().out == "110\tClosed blocker\n"
 
 
-def test_with_no_dependency_summary_the_blocked_by_listing_decides(seed, capsys):
-    titled(seed, 120, "No summary, open blocker", "open", "ready-for-agent")
-    titled(seed, 121, "No summary, closed blocker", "open", "ready-for-agent")
-    titled(seed, 122, "Open blocker", "open", "needs-triage")
-    titled(seed, 123, "Closed blocker", "closed", "needs-triage")
-    seed.blocked_by(120, 122)
-    seed.blocked_by(121, 123)
-    seed.no_dependency_summary(120)
-    seed.no_dependency_summary(121)
+def test_next_passes_over_an_issue_with_an_open_blocker_in_another_repository_not_a_closed_one(
+        seed, capsys):
+    titled(seed, 120, "Open blocker elsewhere", "open", "ready-for-agent")
+    titled(seed, 121, "Closed blocker elsewhere", "open", "ready-for-agent")
+    seed.foreign_blocker(120, "other-owner/other-repo", 12)
+    seed.foreign_blocker(121, "other-owner/other-repo", 13)
+    seed.foreign_issue("other-owner/other-repo", 12, "open", "Open there")
+    seed.foreign_issue("other-owner/other-repo", 13, "closed", "Closed there")
 
     assert orch_issue(seed, "next") == 0
-    assert capsys.readouterr().out == "121\tNo summary, closed blocker\n"
-
-    seed.blocked_by(120)
-    assert orch_issue(seed, "next") == 0
-    assert capsys.readouterr().out == "120\tNo summary, open blocker\n"
+    assert capsys.readouterr() == ("121\tClosed blocker elsewhere\n", "")
 
 
 def test_needs_human_and_a_review_label_do_not_stop_an_issue_being_next(seed, capsys):
@@ -226,60 +247,22 @@ def test_a_closed_issue_a_late_listing_still_carries_is_never_next(seed, capsys)
     titled(seed, 160, "Closed a moment ago", "closed", "ready-for-agent")
     titled(seed, 161, "Still open", "open", "ready-for-agent")
     seed.lag("adapter_issues_titled_rows", 1, (
-        '[160,"CLOSED","Closed a moment ago",["ready-for-agent"],"o/r",null,null]\n'
-        '[161,"OPEN","Still open",["ready-for-agent"],"o/r",null,null]'
+        '[160,"CLOSED","Closed a moment ago",["ready-for-agent"],"o/r",[],"o/r",null,null]\n'
+        '[161,"OPEN","Still open",["ready-for-agent"],"o/r",[],"o/r",null,null]'
     ))
 
     assert orch_issue(seed, "next") == 0
     assert capsys.readouterr().out == "161\tStill open\n"
 
 
-@pytest.mark.parametrize("operation, message", [
-    ("adapter_issues_titled_rows", "list the open issues labelled ready-for-agent"),
-    ("adapter_issue_open_blockers", "read the dependency summary of issue #140"),
-])
-def test_a_failed_next_read_exits_2_with_nothing_on_stdout(seed, capsys, operation, message):
+def test_a_failed_next_listing_exits_2_with_nothing_on_stdout(seed, capsys):
     titled(seed, 140, "Only", "open", "ready-for-agent")
-    seed.fail(operation, GH_502)
+    seed.fail("adapter_issues_titled_rows", GH_502)
 
     assert orch_issue(seed, "next") == 2
     assert capsys.readouterr() == (
-        "", "orch: gh could not %s: HTTP 502: Bad Gateway\n" % message
-    )
-
-
-def test_next_makes_no_per_issue_read_of_a_sub_issue(seed, capsys):
-    titled(seed, 141, "Sub", "open", "ready-for-agent")
-    titled(seed, 143, "The parent", "open", "needs-triage")
-    seed.sub_issue(143, 141)
-    seed.fail("adapter_issue_open_blockers", GH_502)
-    seed.fail("adapter_issue_parent", GH_502)
-
-    assert orch_issue(seed, "next") == 1
-    assert capsys.readouterr() == ("", "")
-
-
-def test_a_failed_blocked_by_listing_exits_2(seed, capsys):
-    titled(seed, 120, "No summary", "open", "ready-for-agent")
-    seed.no_dependency_summary(120)
-    seed.fail("adapter_blockers_states", GH_502)
-
-    assert orch_issue(seed, "next") == 2
-    assert capsys.readouterr() == (
-        "", "orch: gh could not read the blockers of issue #120: HTTP 502: Bad Gateway\n"
-    )
-
-
-def test_with_no_dependency_summary_a_blocker_of_another_repository_exits_2_naming_it(
-        seed, capsys):
-    titled(seed, 120, "No summary", "open", "ready-for-agent")
-    seed.no_dependency_summary(120)
-    seed.issue(12, "closed")
-    seed.foreign_blocker(120, "other-owner/other-repo", 12)
-
-    assert orch_issue(seed, "next") == 2
-    assert capsys.readouterr() == (
-        "", "orch: gh could not read the blockers of issue #120: %s\n" % (FOREIGN_BLOCKER % 120))
+        "", "orch: gh could not list the open issues labelled ready-for-agent:"
+            " HTTP 502: Bad Gateway\n")
 
 
 def test_next_with_no_repo_exits_2_with_the_remedy(seed, capsys):

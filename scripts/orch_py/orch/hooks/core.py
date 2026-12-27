@@ -1,8 +1,9 @@
-"""What every hook shares: the payload reader, the hook-host rule
-(payload_host), the deny, block and context output each host reads, each
-host's ask tool, agy's read and shell tools, marker paths, the tool-path
-handling, the plugin root and its skill files, and the entry-point grammar of
-the grilling and quick-implementation hooks.
+"""What every hook shares: the raw-text test a hook makes before it parses
+anything (raw_text_may_hold, with the JSON escape rule it rests on,
+holds_json_escape), the payload reader, the hook-host rule (payload_host),
+the deny, block and context output each host reads, marker paths, the
+tool-path handling, the plugin root and its skill files, and the entry-point
+grammar of the grilling and quick-implementation hooks.
 
 Every hook reads the same JSON payload from stdin and, when it decides or
 injects context, writes one JSON object. Hosts differ in both: Junie's
@@ -21,12 +22,12 @@ import os
 from collections import namedtuple
 
 from orch.common import json_object
-from orch.host import ANTIGRAVITY, CLAUDE, JUNIE, hook_host
+from orch.host import ANTIGRAVITY, hook_host
 from orch.jq import jq_alternative, jq_tostring
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Callable, Mapping, Optional, Pattern, Sequence
+    from typing import Mapping, Optional, Pattern, Sequence
 
 
 Result = namedtuple("Result", ("out", "err", "status"), defaults=("", "", 0))
@@ -264,8 +265,7 @@ def entry_pattern(names: Sequence[str], exact: Optional[str] = None) -> Pattern[
     matched only as written, for a command such as orchestrator:interview,
     because a bare /interview is not ours. One grammar for the grilling
     trigger, the orch-interview pointer check and the quick-implementation
-    lift, so they cannot drift; each hook builds it in a getter that
-    names_entry_point calls."""
+    lift, so they cannot drift."""
     _refuse_bare_names(names)
     # Imported here: only a hook that names an entry point builds a pattern,
     # and every hook imports this module.
@@ -287,24 +287,31 @@ def holds_entry_name(text: str, names: Sequence[str], exact: Optional[str] = Non
     return any(name in text for name in names) or bool(exact and exact in text)
 
 
-def names_entry_point(prompt: str, build_pattern: Callable[[], Pattern[str]],
-                      names: Sequence[str], exact: Optional[str] = None) -> bool:
-    """Whether <prompt> names one of <names>, or <exact>, as an entry point:
-    <build_pattern>, the getter of their entry_pattern, is called and
-    searched only once the prompt holds a name, so most prompts build none."""
-    return holds_entry_name(prompt, names, exact) and bool(build_pattern().search(prompt))
+def names_entry_point(prompt: str, names: Sequence[str],
+                      exact: Optional[str] = None) -> bool:
+    """Whether <prompt> names one of <names>, or <exact>, as an entry point.
+    Their entry_pattern is built only once the prompt holds one of them, so
+    most prompts build none. A bare str as <names> raises TypeError."""
+    return (holds_entry_name(prompt, names, exact)
+            and bool(entry_pattern(names, exact).search(prompt)))
 
 
-# The tool each host asks the human a question with, by read_payload's host
-# name: the planning message names it, and the paste guard refuses it.
-ASK_TOOLS = {CLAUDE: "AskUserQuestion", JUNIE: "ask_user", ANTIGRAVITY: "ask_question"}
+def holds_json_escape(stdin_text: str) -> bool:
+    """Whether the raw payload <stdin_text> holds a JSON `\\u` escape. Such
+    an escape can spell any character, so any name: a hook that judges the raw
+    text alone must parse a payload that holds one, or an escaped spelling
+    would slip past it."""
+    return "\\u" in stdin_text
 
-# Antigravity's (agy's) read tool and shell tool, each named once: the edit
-# guard's deny tells the model to lift it with the read tool, and the hooks
-# that check a read or a shell call on agy compare the payload's tool, or a
-# transcript call's name, to these.
-ANTIGRAVITY_READ_TOOL = "read_file"
-ANTIGRAVITY_SHELL_TOOL = "run_command"
+
+def raw_text_may_hold(stdin_text: str, *needles: str) -> bool:
+    """Whether a decoded string of the raw payload <stdin_text> may hold one
+    of <needles>: the text holds one as a plain substring, or
+    holds_json_escape. False proves that none does, so a hook that acts only
+    on those names can return before it parses anything. A needle must be text
+    JSON has no other escape for: no `/`, quote, backslash or control
+    character."""
+    return any(needle in stdin_text for needle in needles) or holds_json_escape(stdin_text)
 
 
 # The two marker kinds: grilling, which arms the edit guard, and planning,
