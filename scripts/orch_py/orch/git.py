@@ -150,12 +150,15 @@ def git_reason(stderr: str) -> str:
     git's first line as it was, words a git failure through this: a failed
     `git status`, whichever noun reads the tree (BoundCheckout.tree_status,
     and the dirty-path scan behind the planning allowlist, dirty_paths); the
-    side checkout's refused removal and refused branch delete; and `ticket
-    merge`'s failed rebase. Each gives git's first line that is not blank,
-    trimmed, or `git gave no reason` where git printed none, where bash left
-    the reason empty, save in the failed rebase, where bash already said
-    `git gave no reason`. In the planning allowlist's scan the wording is the
-    only departure: bash's scan listed untracked files too (`-uall`).
+    side checkout's refused removal and refused branch delete; the refused
+    removal and refused branch delete of a failed `ticket-worktree add`'s
+    rollback; and `ticket merge`'s failed rebase. Each gives git's first line
+    that is not blank, trimmed, or `git gave no reason` where git printed
+    none, where bash left the reason empty, save in the failed rebase, where
+    bash already said `git gave no reason`, and in the failed add's rollback,
+    where bash gave no reason at all. In the planning allowlist's scan the
+    wording is the only departure: bash's scan listed untracked files too
+    (`-uall`).
 
     The audit drift line, which `issue fetch` prints, is a case of its own:
     where git fails to read HEAD it gives git's reason, where bash gave the
