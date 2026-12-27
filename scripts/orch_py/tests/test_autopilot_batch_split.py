@@ -299,6 +299,21 @@ def test_a_check_that_failed_again_splits_the_batch_beside_an_unfinished_one_of_
     assert_given_up(t, batch, FAILED_AGAIN)
 
 
+@pytest.mark.parametrize("answer, others, names", [
+    ("failing", [], "`build`"),
+    ("tworuns", [SeededCheck("fail", "test", run=OTHER_RUN)], "`build`, `test`"),
+], ids=["alone", "beside a run not rerun yet"])
+def test_a_check_that_failed_again_splits_the_batch_where_its_link_names_no_run(
+        t, answer, others, names):
+    batch = under_test(t)
+    answers(t, batch, answer, SeededCheck("fail", "build", attempt="2"), *others)
+
+    assert t.tick() == 0
+    assert t.seed.reruns() == []
+    assert_given_up(t, batch,
+                    "its checks failed: %s, also after a rerun of its failed jobs" % names)
+
+
 def test_a_failed_check_whose_run_is_not_over_is_waited_for(t, capsys):
     # GitHub refuses to rerun a run in progress, here for a check that is not required.
     batch = under_test(t)

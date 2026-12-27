@@ -45,7 +45,7 @@ from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tup
 
 from orch import comments
 from orch.base import LookupAdapters, default_branch
-from orch.base_ci import base_tip, pr_head_fetched
+from orch.base_ci import base_tip, pr_head_fetched, was_rerun
 from orch.batch_landing import Landing, landing_drop, landing_pay, landing_start
 from orch.batch_pr import (GIVEN_UP_KIND, BatchedPr, BatchPr, BatchRecord, batch_body,
                            batch_record, batch_title, given_up_text)
@@ -527,7 +527,8 @@ def _batch_failed(run: QueueRun, batch: OpenBatch, turn: Turn) -> None:
     failure: each Actions run is rerun once, and checks that did not finish are
     not. Where the commit's checks, read after the <turn> was judged, show a rerun
     of a failed one, the next tick judges the batch again, up to the wait limit.
-    Else the stages of the failed runs' reruns decide, those runs judged together."""
+    Else a failed check that shows a rerun splits the batch, and where none does, the
+    stages of the failed runs' reruns decide, those runs judged together."""
     if turn.ci == VERDICT_PENDING:
         _split(run, batch, turn.why)
         return
@@ -545,13 +546,15 @@ def _batch_failed(run: QueueRun, batch: OpenBatch, turn: Turn) -> None:
         if _wait_started_and_over(run, batch.pr, WAIT_MAX):
             _split(run, batch, turn.why)
         return
+    # Not read from the stages (RerunStage.OVER): they leave out a check whose link names
+    # no Actions run, and its attempt number shows a rerun all the same.
+    if any(map(was_rerun, failed)):
+        _split(run, batch, turn.why + ", also after a rerun of its failed jobs")
+        return
     now = int(run.tick_run.ap.clock())
     reruns = rerun_stages(failed, unfinished, accepted_reruns(run.tick_run.main, now), now,
                           run.grace)
     stages = set(reruns.values())
-    if RerunStage.OVER in stages:
-        _split(run, batch, turn.why + ", also after a rerun of its failed jobs")
-        return
     if not stages:
         hopeless = True
     elif RerunStage.RUN_UNFINISHED in stages:
