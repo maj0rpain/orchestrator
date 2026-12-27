@@ -36,8 +36,7 @@ from orch.gh import GhFailed, gh_reason
 from orch.markdown import code_span
 from orch.marked_comment import marked_comment_write
 from orch.merge_approval import FlowPr, QueuedPr
-from orch.queue_status import QueueStatus
-from orch.tick_step import TickRun, github_paused
+from orch.tick_step import Tick, TickRun, github_paused
 
 # The kinds of the marked comments on a PR of a merged batch: that it was merged,
 # and that the watcher closed it.
@@ -157,12 +156,13 @@ def _landings_kept(main: str) -> List[Landing]:
     return landings
 
 
-def landings_tend(tick_run: TickRun, status: QueueStatus) -> None:
+def landings_tend(tick: Tick) -> None:
     """Pays what the landing records say is owed and due, for each batch PR that
-    GitHub shows as merged, and tells <status> of its PRs (landing_pay). The record
+    GitHub shows as merged, and tells the status file of its PRs (landing_pay). The record
     of one that was not merged is dropped, but not while GitHub still shows it open
     with its commit in its base. A failed read is warned of and leaves the record for
     the next tick, and a GitHub pause ends the step."""
+    tick_run = tick.run
     now = int(tick_run.ap.clock())
     for landing in _landings_kept(tick_run.main):
         if github_paused(tick_run):
@@ -172,7 +172,7 @@ def landings_tend(tick_run: TickRun, status: QueueStatus) -> None:
         try:
             state, _ = tick_run.gh.pr_state_draft(landing.batch)
             if state == "MERGED":
-                landing_pay(tick_run, landing, status)
+                landing_pay(tick, landing)
             elif state != "OPEN" or not base_holds(tick_run.ap.git, landing.base, landing.commit):
                 landing_drop(tick_run.main, landing.batch)
         except GhFailed as failed:
@@ -180,10 +180,11 @@ def landings_tend(tick_run: TickRun, status: QueueStatus) -> None:
                  " tries again" % (landing.batch, gh_reason(failed.stderr)))
 
 
-def landing_pay(tick_run: TickRun, landing: Landing, status: QueueStatus) -> None:
+def landing_pay(tick: Tick, landing: Landing) -> None:
     """Pays what <landing> owes and is due, its batch PR merged, and keeps what is
-    left for a later tick. First it tells <status> of the PRs merged."""
-    status.prs_merged(landing.prs, landing.at, landing.batch)
+    left for a later tick. First it tells the QueueStatus of <tick> of the PRs merged."""
+    tick_run = tick.run
+    tick.status.queue.prs_merged(landing.prs, landing.at, landing.batch)
     untold = _undone(tick_run, landing.untold, "say that its batch was merged",
                      lambda pr: _tell(tick_run.gh, landing, pr))
     unlooked = landing.unlooked
