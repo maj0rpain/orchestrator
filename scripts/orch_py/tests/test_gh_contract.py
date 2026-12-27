@@ -1265,15 +1265,15 @@ AUTHORSHIP = [
     "owner: $owner, name: $name) { issue(number: $number) { author { login }"
     " authorAssociation editor { login } timelineItems(last: 1, itemTypes:"
     " [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent { actor { login } } } } } } }",
-    "--jq", '.data.repository.issue | (.author.login // ""), (.authorAssociation // ""),'
-    ' (.editor.login // ""), (.timelineItems.nodes[0].actor.login // "")',
+    "--jq", '.data.repository.issue | [(.author.login // ""), (.authorAssociation // ""),'
+    ' (.editor.login // ""), (.timelineItems.nodes[0].actor.login // "")] | tojson',
 ]
 
 
 @pytest.mark.parametrize("answer, authorship", [
-    ("ann\nNONE\nbob\ncid\n",
+    ('["ann","NONE","bob","cid"]\n',
      Authorship(author="ann", association="NONE", editor="bob", renamer="cid")),
-    ("\n\n\n\n", Authorship(author="", association="", editor="", renamer="")),
+    ('["","","",""]\n', Authorship(author="", association="", editor="", renamer="")),
 ], ids=["all", "ghost"])
 def test_issue_authorship_is_the_author_association_editor_and_renamer(fixture_gh, answer, authorship):
     fixture_gh.reply(AUTHORSHIP, answer)
@@ -1281,6 +1281,14 @@ def test_issue_authorship_is_the_author_association_editor_and_renamer(fixture_g
     answered = real_gh(fixture_gh).issue_authorship(5)
 
     assert type(answered) is Authorship and answered == authorship
+
+
+@pytest.mark.parametrize("answer", ["", '["ann","NONE","bob"]\n', '["ann","NONE",null,"cid"]\n'],
+                         ids=["no answer", "a field short", "a null editor"])
+def test_an_answer_that_is_no_authorship_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(AUTHORSHIP, answer)
+
+    assert_listing_unparsed(lambda: real_gh(fixture_gh).issue_authorship(5))
 
 
 # --- issue writes ------------------------------------------------------------
@@ -1792,71 +1800,58 @@ def test_pr_labels_lists_each_label_name(fixture_gh):
     assert gh.pr_labels(5) == []
 
 
-def refs_argv(number):
-    return ["pr", "view", str(number), "--json", "headRefOid,headRefName,baseRefName",
-            "--jq", '(.headRefOid // ""), (.headRefName // ""), (.baseRefName // "")']
-
-
-def test_pr_refs_reads_the_head_sha_head_branch_and_base_each_empty_where_unset(fixture_gh):
-    fixture_gh.reply(refs_argv(4), "abc123\ntopic\nmain\n")
-    fixture_gh.reply(refs_argv(5), "\ntopic\n\n")
-    gh = real_gh(fixture_gh)
-
-    assert gh.pr_refs(4) == ("abc123", "topic", "main")
-    assert gh.pr_refs(5) == ("", "topic", "")
-
-
 def url_head_argv(number):
     return ["pr", "view", str(number), "--json", "url,headRefOid",
-            "--jq", '(.url // ""), (.headRefOid // "")']
+            "--jq", '[(.url // ""), (.headRefOid // "")] | tojson']
 
 
 def test_pr_url_head_reads_the_url_then_the_head_sha_each_empty_where_unset(fixture_gh):
-    fixture_gh.reply(url_head_argv(57), "https://github.com/acme/widgets/pull/57\nbbbb\n")
-    fixture_gh.reply(url_head_argv(58), "\n\n")
+    fixture_gh.reply(url_head_argv(57), '["https://github.com/acme/widgets/pull/57","bbbb"]\n')
+    fixture_gh.reply(url_head_argv(58), '["",""]\n')
     gh = real_gh(fixture_gh)
 
     assert gh.pr_url_head(57) == ("https://github.com/acme/widgets/pull/57", "bbbb")
     assert gh.pr_url_head(58) == ("", "")
 
 
-def state_draft_argv(number):
-    return ["pr", "view", str(number), "--json", "state,isDraft", "--jq", ".state, .isDraft"]
+@pytest.mark.parametrize("answer", ["", '["https://github.com/acme/widgets/pull/57"]\n',
+                                    '["https://github.com/acme/widgets/pull/57",null]\n'],
+                         ids=["no answer", "a field short", "a null head SHA"])
+def test_an_answer_that_is_no_url_and_head_sha_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(url_head_argv(57), answer)
+
+    assert_listing_unparsed(lambda: real_gh(fixture_gh).pr_url_head(57))
 
 
-def test_pr_state_draft_reads_the_state_and_whether_it_is_a_draft(fixture_gh):
-    fixture_gh.reply(state_draft_argv(4), "OPEN\ntrue\n")
-    fixture_gh.reply(state_draft_argv(5), "MERGED\nfalse\n")
-    fixture_gh.reply(state_draft_argv(6), "CLOSED\nnull\n")
-    fixture_gh.reply(state_draft_argv(7), "OPEN\n")
-    gh = real_gh(fixture_gh)
-
-    assert gh.pr_state_draft(4) == ("OPEN", True)
-    assert gh.pr_state_draft(5) == ("MERGED", False)
-    assert gh.pr_state_draft(6) == ("CLOSED", False)
-    assert gh.pr_state_draft(7) == ("OPEN", False)
-
-
-def state_refs_argv(number):
-    return ["pr", "view", str(number),
-            "--json", "state,isDraft,headRefOid,headRefName,baseRefName",
-            "--jq", '.state, .isDraft, (.headRefOid // ""), (.headRefName // ""),'
-                    ' (.baseRefName // "")']
+STATE_REFS = ["pr", "view", "4", "--json", "state,isDraft,headRefOid,headRefName,baseRefName",
+              "--jq", '[.state, .isDraft, (.headRefOid // ""), (.headRefName // ""),'
+                      ' (.baseRefName // "")] | tojson']
 
 
 @pytest.mark.parametrize("answer, record", [
-    ("OPEN\ntrue\nabc123\ntopic\nmain\n",
+    ('["OPEN",true,"abc123","topic","main"]\n',
      PrStateRefs(state="OPEN", draft=True, head_oid="abc123", head="topic", base="main")),
-    ("MERGED\nfalse\nabc123\ntopic\nuat\n",
+    ('["MERGED",false,"abc123","topic","uat"]\n',
      PrStateRefs(state="MERGED", draft=False, head_oid="abc123", head="topic", base="uat")),
-    ("CLOSED\nnull\n\ntopic\n\n",
-     PrStateRefs(state="CLOSED", draft=False, head_oid="", head="topic", base="")),
-], ids=["open draft", "merged", "closed, draft null, head SHA and base unset"])
+    ('["CLOSED",false,"","",""]\n',
+     PrStateRefs(state="CLOSED", draft=False, head_oid="", head="", base="")),
+], ids=["open draft", "merged", "closed, refs unset"])
 def test_pr_state_refs_reads_the_state_the_draft_flag_and_the_refs_in_one_call(
         fixture_gh, answer, record):
-    fixture_gh.reply(state_refs_argv(4), answer)
+    fixture_gh.reply(STATE_REFS, answer)
 
     assert real_gh(fixture_gh).pr_state_refs(4) == record
+
+
+@pytest.mark.parametrize("answer", [
+    "", '["OPEN",false,"abc123","topic"]\n', '["OPEN",false,"abc123","topic",7]\n',
+    '["",false,"abc123","topic","main"]\n', '["OPEN",null,"abc123","topic","main"]\n',
+], ids=["no answer", "a field short", "a base that is a number", "an empty state",
+        "a null draft flag"])
+def test_an_answer_that_is_no_state_and_refs_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(STATE_REFS, answer)
+
+    assert_listing_unparsed(lambda: real_gh(fixture_gh).pr_state_refs(4))
 
 
 def test_pr_diff_is_the_diff_as_gh_prints_it(fixture_gh):

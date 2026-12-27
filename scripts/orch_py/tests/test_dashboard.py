@@ -96,7 +96,7 @@ class Machine:
 @contextlib.contextmanager
 def served(server):
     """<server> answering requests while entered, and closed on leaving."""
-    thread = threading.Thread(target=server.serve_forever, args=(0.01,))
+    thread = threading.Thread(target=server.serve_forever, args=(0.001,))
     thread.start()
     try:
         yield
@@ -623,6 +623,16 @@ def steps_shown(machine):
     """The texts of the steps of the one session that runs."""
     [item] = machine.data()["running"]
     return [step["text"] for step in item["steps"]]
+
+
+def test_an_event_that_names_the_assistant_but_is_no_answer_shows_no_step(machine):
+    machine.status("shop", running=[running(7)])
+    machine.log_put(
+        "shop", LOG, said(text("an answer")),
+        {"type": "user", "message": {"role": "assistant", "content": [
+            text("no step"), tool("Bash", command="no step")]}})
+
+    assert steps_shown(machine) == ["an answer"]
 
 
 def test_a_large_log_shows_its_last_twenty_steps(machine):

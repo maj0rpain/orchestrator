@@ -165,7 +165,6 @@ def test_the_draft_flag_comes_from_one_listing_with_no_read_of_the_pr(
     seed.checks(57, "required", required)
     if draft:
         seed.pr_draft(57)
-    seed.fail("adapter_pr_state_draft", GH_502)
     seed.fail("adapter_pr_state_refs", GH_502)
     seed.fail_after("adapter_prs_open", 1, GH_502)
 
