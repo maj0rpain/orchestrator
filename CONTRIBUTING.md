@@ -53,9 +53,12 @@ workers start, into a temporary bytecode directory the workers share and the
 run removes, so the checkout still gets no `__pycache__`; and on a machine with
 more than 4 CPUs it sizes `-n auto` to the physical cores plus 2, never more
 than the CPUs. `PYTEST_XDIST_AUTO_NUM_WORKERS`, when set, sets the count
-instead, for a container whose memory holds fewer workers. It calls pytest's
-own assertion rewriter, which is no public interface, so a change of the pytest
-pin in `requirements-dev.txt` is checked against it.
+instead. Keep that: the plugin sees the host's CPUs, not a container's limits,
+so the variable is what keeps the test runs of an autopilot container within
+its memory (`ORCH_MEMORY`), and ignoring it once stalled the merge queue
+(#7115). `tests/test_xdist_prewarm.py` holds it. The plugin calls pytest's own
+assertion rewriter, which is no public interface, so a change of the pytest pin
+in `requirements-dev.txt` is checked against it.
 
 **The Python package.** Every noun is Python (ADR-0067): it lives in the
 `orch` package, `scripts/orch_py/orch/`, and its tests are pytest, in

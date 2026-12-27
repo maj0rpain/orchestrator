@@ -2,6 +2,11 @@
 
 They ask the hook through pytest's own config, as xdist does, so xdist's
 implementation answers wherever the plugin's gives none.
+
+Do not drop or loosen the tests that set PYTEST_XDIST_AUTO_NUM_WORKERS: they
+are all that guards the one way to hold a run's memory down in a container.
+Ignoring the variable fails nothing else, and shows only later, as test runs
+the OOM killer stops and a stalled merge queue (PR #7115).
 """
 from __future__ import annotations
 

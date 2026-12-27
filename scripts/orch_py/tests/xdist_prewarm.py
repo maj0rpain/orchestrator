@@ -59,6 +59,11 @@ def pytest_xdist_auto_num_workers(config):
     """Size `-n auto` near physical cores on hyperthreaded hosts while keeping
     full logical parallelism on small runners. None, which leaves the count to
     xdist's own hook, when PYTEST_XDIST_AUTO_NUM_WORKERS is set."""
+    # Keep this check, and keep it first. This hook runs before xdist's, so
+    # without it the variable does nothing. cpu_count and _physical_cores see
+    # the host's CPUs, not a container's limits: an autopilot container set to
+    # 4 workers started 12 per run, and three runs at once went past its 4 GB
+    # limit, which stalled the merge queue (PR #7115).
     if os.environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS"):
         return None
     logical = os.cpu_count() or 1
