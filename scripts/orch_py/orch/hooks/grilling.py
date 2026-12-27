@@ -17,15 +17,9 @@ on Junie the closing question is asked again when that screen is confirmed.
 The payload's host tells the hosts apart; Claude Code's own UserPromptSubmit
 is ignored.
 
-Its two patterns, the trigger and the orch-interview pointer check's, are
-module-level getters that build core's entry pattern each time they are
-called, with no cache. Each is searched through its own wrapper,
-_names_trigger or _names_orch_interview, the one place it is paired with
-the names it matches (ENTRY_NAMES or orchestrator:interview for the
-trigger, orch-interview for the pointer check). Each wrapper calls
-core.names_entry_point, which calls the getter only once a plain substring
-test shows the prompt holds one of those names, so most prompts build
-neither. Off Antigravity, main first tests the raw stdin text with
+A prompt is searched for an entry point only once a plain substring test
+shows it holds one's name, so most prompts build no pattern. Off
+Antigravity, main first tests the raw stdin text with
 core.raw_text_may_hold: with no \\u escape, no entry point's name and no
 plan-confirmed prompt in it, nothing can be sent, so it returns before the
 payload is parsed and loads neither json nor re.
@@ -66,7 +60,7 @@ from orch.host import ANTIGRAVITY, HOSTS, JUNIE
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Mapping, Optional, Pattern
+    from typing import Mapping, Optional
 
 # The plugin's own planning interview skill, named once.
 ORCH_INTERVIEW_SKILL = "orch-interview"
@@ -84,29 +78,14 @@ ENTRY_NAMES = (GRILLING_SKILL, "grill-me", "grill-with-docs", "wayfinder",
 ORCH_INTERVIEW_COMMAND = "orchestrator:interview"
 
 
-def trigger() -> Pattern[str]:
-    """The pattern of a prompt naming a planning entry point, built by core
-    from ENTRY_NAMES and ORCH_INTERVIEW_COMMAND each time it is called, with
-    no cache."""
-    return core.entry_pattern(ENTRY_NAMES, ORCH_INTERVIEW_COMMAND)
-
-
 def _names_trigger(prompt: str) -> bool:
-    """Whether <prompt> names a planning entry point: trigger, searched only
-    once the prompt holds one of the names it is built from."""
-    return core.names_entry_point(prompt, trigger, ENTRY_NAMES, ORCH_INTERVIEW_COMMAND)
-
-
-def orch_interview() -> Pattern[str]:
-    """The pattern of a prompt naming the orch-interview skill, built by core
-    from (ORCH_INTERVIEW_SKILL,) each time it is called, with no cache."""
-    return core.entry_pattern((ORCH_INTERVIEW_SKILL,))
+    """Whether <prompt> names a planning entry point."""
+    return core.names_entry_point(prompt, ENTRY_NAMES, ORCH_INTERVIEW_COMMAND)
 
 
 def _names_orch_interview(prompt: str) -> bool:
-    """Whether <prompt> names the orch-interview skill: orch_interview,
-    searched only once the prompt holds that name."""
-    return core.names_entry_point(prompt, orch_interview, (ORCH_INTERVIEW_SKILL,))
+    """Whether <prompt> names the orch-interview skill as an entry point."""
+    return core.names_entry_point(prompt, (ORCH_INTERVIEW_SKILL,))
 
 
 def _nothing_to_send(stdin_text: str, env: Mapping[str, str]) -> bool:
