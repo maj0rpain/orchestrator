@@ -62,7 +62,7 @@ import os
 
 from orch.common import rm_f_or_raise
 from orch.hooks import core
-from orch.host import ANTIGRAVITY, JUNIE
+from orch.host import ANTIGRAVITY, HOSTS, JUNIE
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -300,7 +300,7 @@ def _record_pending(payload: core.Payload, env: Mapping[str, str]) -> core.Resul
     holding CLOSING for the latter. Another checkout's orch-interview is no
     trigger (ADR-0023). Nothing is recorded once the message was sent, and a
     failed write, reported on stderr, sends nothing and exits 0."""
-    if payload.tool != core.ANTIGRAVITY_READ_TOOL or not payload.session:
+    if payload.tool != HOSTS[ANTIGRAVITY].read_tool or not payload.session:
         return core.Result()
     path = core.tool_path(payload)
     if path == core.own_skill_file(env, ORCH_INTERVIEW_SKILL):
@@ -420,7 +420,7 @@ def _message(host: str, env: Mapping[str, str], root: str, point_to_closing: boo
         " ready-for-human is `%s`.\n"
         "- Ask the closing questions with the %s tool."
         % (labels.label("ready-for-agent"), labels.label("wontfix"),
-           labels.label("ready-for-human"), core.ASK_TOOLS[host]))
+           labels.label("ready-for-human"), HOSTS[host].ask_tool))
 
     if plan_confirmed:
         return (

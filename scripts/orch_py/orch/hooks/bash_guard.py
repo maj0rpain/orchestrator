@@ -30,7 +30,7 @@ from __future__ import annotations
 from collections import namedtuple
 
 from orch.hooks import core
-from orch.host import ANTIGRAVITY
+from orch.host import ANTIGRAVITY, HOSTS
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -199,7 +199,7 @@ def _command_in_scope(payload: core.Payload, env: Mapping[str, str]) -> Optional
     never set off Antigravity, nor agent_type on it, so the scope test needs
     no host branch."""
     if payload.host == ANTIGRAVITY:
-        if payload.tool != core.ANTIGRAVITY_SHELL_TOOL:
+        if payload.tool != HOSTS[ANTIGRAVITY].shell_tool:
             return None
         command = payload.tool_args.get("CommandLine")
     else:
