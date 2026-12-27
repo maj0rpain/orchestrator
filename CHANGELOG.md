@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.24
+
+The dashboard reads an autopilot's session history again only once the file has changed (#6992). Before, every open page made the server read each history in full, and work out its done flows and its titles, every 10 seconds, although a history changes only when a session ends. The server now keeps what each volume's history told until the file's size or modification time changes, and forgets it when the volume is gone. What the page shows does not change.
+
 ## 7.15.23
 
 A failed `ticket-worktree add` no longer says it removed the ticket branch when git refused to (#6986). When git refuses to take the new ticket worktree or its branch back out, the message now says what is still there, gives git's reason and names the commands that clear it, so the add can be run again. Nothing is removed with force. When everything was taken back out, the message is the same as before.
