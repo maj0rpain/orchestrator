@@ -524,10 +524,10 @@ class Merged(NamedTuple):
 
 
 class PrLook(NamedTuple):
-    """One PR as the merge queue looks at it between two ticks: its state -
-    OPEN, CLOSED or MERGED - its head SHA, its labels, its Mergeability, and its
-    checks: the ones its base's protection requires, <required>, and all of
-    them, <checks>."""
+    """One PR as the merge queue looks at it, to judge its turn, to build a merge
+    batch and between two ticks: its state - OPEN, CLOSED or MERGED - its head
+    SHA, its labels, its Mergeability, and its checks: the ones its base's
+    protection requires, <required>, and all of them, <checks>."""
 
     state: str
     head_oid: str
@@ -3060,15 +3060,6 @@ class Gh:
         return list(dict.fromkeys(
             number for sha in shas for number, into in answered[sha] if into == base))
 
-    def pr_mergeability(self, n: int) -> Mergeability:
-        """The PR's Mergeability, in one read. Unparsed on an answer that
-        does not parse."""
-        lines = _padded_lines(self._gh(
-            ["pr", "view", str(n), "--json", "mergeable,mergeStateStatus",
-             "--jq", ".mergeable, .mergeStateStatus"]
-        ), 2)
-        return mergeability_of(lines[0], lines[1])
-
     def pr_look(self, n: int) -> PrLook:
         """The PR's PrLook, its checks those of its newest commit, each by its
         latest run and in the bucket pr_checks gives it, in one request for each
@@ -3090,9 +3081,9 @@ class Gh:
         for no branch deletion: Merged once it merged, else GitHub's refusal.
         GhFailed where GitHub gave no answer, so it may have merged. GitHub
         merges past the base's protection for an admin that it exempts, so the
-        caller reads pr_mergeability's <blocked> first. A compound write: a
-        rate limit met is given up on at once, never waited out, since the
-        caller's reads would be old by then."""
+        caller reads <blocked> of pr_look's Mergeability first. A compound
+        write: a rate limit met is given up on at once, never waited out, since
+        the caller's reads would be old by then."""
         try:
             answer = self._gh(
                 ["api", "--method", "PUT", "repos/{owner}/{repo}/pulls/%d/merge" % n,

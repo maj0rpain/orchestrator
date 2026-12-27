@@ -496,9 +496,9 @@ def failing_read(*_):
 
 
 class Unread(TickCountingGh):
-    """A GitHub that tells the checks of no PR."""
+    """A GitHub that answers no look at a PR."""
 
-    def pr_checks(self, n, scope):
+    def pr_look(self, n):
         raise GhFailed("HTTP 502\n")
 
 
@@ -746,16 +746,11 @@ def test_a_pause_that_ends_the_steps_keeps_the_items_of_the_bases_after_it(t):
     before = work(t)
     assert before == [item("ci", 12), item("ci", 13, base="uat")]
 
-    class Limited(TickCountingGh):
-        """A GitHub whose rate limit is reached as the first turn is read."""
-
-        def pr_checks(self, n, scope):
-            self._failing("adapter_pr_checks")
-            return super().pr_checks(n, scope)
-
-    t.seed.fail("adapter_pr_checks", API_LIMIT)
+    # GitHub's rate limit is reached as the first turn is read.
+    t.seed.fail("adapter_pr_look", API_LIMIT)
     t.after(60)
-    assert t.tick(gh_class=Limited) == 0
+    assert t.tick() == 0
+    assert t.text("github-limit") is not None
     assert work(t) == before
 
 
