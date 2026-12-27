@@ -44,9 +44,27 @@ def test_labels_prints_several_issues_in_the_order_named(seed, capsys):
     )
 
 
+def test_labels_prints_each_number_as_given_a_repeated_one_repeated(seed, capsys):
+    seed.issue(90, "open", "bug")
+    seed.issue(91, "closed")
+
+    assert orch_issue(seed, "labels", "090", "91", "90", "91") == 0
+    assert capsys.readouterr() == (
+        "090 open bug\n91 closed\n90 open bug\n91 closed\n", "")
+
+
+def test_labels_makes_no_single_issue_read(seed, capsys):
+    seed.issue(90, "open", "bug")
+    seed.issue(91, "closed")
+    seed.fail("adapter_issue_state_labels")
+
+    assert orch_issue(seed, "labels", "90", "91") == 0
+    assert capsys.readouterr() == ("90 open bug\n91 closed\n", "")
+
+
 def test_labels_refuses_a_number_that_is_not_plain_before_any_read(seed, capsys):
     seed.issue(90, "open", "bug")
-    seed.fail("adapter_issue_state_labels")
+    seed.fail("adapter_issues_state_labels")
 
     assert orch_issue(seed, "labels", "90", "abc") == 1
     assert capsys.readouterr() == ("", (
@@ -55,17 +73,29 @@ def test_labels_refuses_a_number_that_is_not_plain_before_any_read(seed, capsys)
     ))
 
 
-def test_a_failed_labels_read_dies_after_the_lines_already_printed(seed, capsys):
+def test_a_failed_labels_read_prints_no_line(seed, capsys):
     seed.issue(90, "open", "bug", "orch:running")
     seed.issue(91, "closed")
-    seed.issue(92, "open")
-    seed.fail_after("adapter_issue_state_labels", 1, GH_502)
+    seed.fail("adapter_issues_state_labels", GH_502)
 
-    assert orch_issue(seed, "labels", "90", "91", "92") == 1
+    assert orch_issue(seed, "labels", "90", "91") == 1
     assert capsys.readouterr() == (
-        "90 open bug, orch:running\n",
-        "orch: gh could not read issue #91: HTTP 502: Bad Gateway\n",
-    )
+        "", "orch: gh could not read the labels of the named issues: HTTP 502: Bad Gateway\n")
+
+
+@pytest.mark.parametrize("named, refused", [
+    (("90", "99"), "99"),
+    (("90", "62"), "62"),
+    (("90", "99", "98"), "99"),
+], ids=["an unknown number", "a PR's number", "two missing numbers"])
+def test_labels_refuses_the_first_number_that_is_no_issue_printing_nothing(
+        seed, capsys, named, refused):
+    seed.issue(90, "open", "bug")
+    seed.issue(62, "open")
+    seed.pull(62)
+
+    assert orch_issue(seed, "labels", *named) == 1
+    assert capsys.readouterr() == ("", "orch: #%s is not an issue of this repo\n" % refused)
 
 
 # --- issue ready -------------------------------------------------------------

@@ -2545,6 +2545,40 @@ def test_issues_state_labels_answers_every_issue_in_one_request(fixture_gh):
     assert fixture_gh.argvs() == [argv]
 
 
+def issues_reply(*numbers):
+    """The answer to issues_argv for open, unlabelled issues <numbers>."""
+    return json.dumps({"data": {"repository": {"i%d" % n: issue_answer(n) for n in numbers}}})
+
+
+def test_issues_state_labels_answers_100_issues_in_one_request(fixture_gh):
+    numbers = range(1, 101)
+    fixture_gh.reply(issues_argv(*numbers), issues_reply(*numbers))
+
+    answered = real_gh(fixture_gh).issues_state_labels(numbers)
+    assert answered == {n: ("OPEN", []) for n in numbers}
+    assert fixture_gh.argvs() == [issues_argv(*numbers)]
+
+
+def test_issues_state_labels_merges_the_answers_of_101_issues_from_two_requests(fixture_gh):
+    first = range(1, 101)
+    fixture_gh.reply(issues_argv(*first), issues_reply(*first))
+    fixture_gh.reply(issues_argv(101), issues_reply(101))
+
+    answered = real_gh(fixture_gh).issues_state_labels(range(1, 102))
+    assert answered == {n: ("OPEN", []) for n in range(1, 102)}
+    assert fixture_gh.argvs() == [issues_argv(*first), issues_argv(101)]
+
+
+def test_a_second_request_for_the_issues_that_fails_fails_the_whole_read(fixture_gh):
+    first = range(1, 101)
+    fixture_gh.reply(issues_argv(*first), issues_reply(*first))
+    fixture_gh.reply(issues_argv(101), "", "gh: Bad Gateway (HTTP 502)\n", exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).issues_state_labels(range(1, 102))
+    assert failed.value.stderr == "gh: Bad Gateway (HTTP 502)\n"
+
+
 def test_the_state_and_labels_of_no_issues_need_no_request(fixture_gh):
     assert real_gh(fixture_gh).issues_state_labels([]) == {}
     assert fixture_gh.argvs() == []
@@ -2561,6 +2595,17 @@ def test_an_issue_github_holds_none_of_is_left_out_of_the_others_answer(fixture_
         "errors": [NO_ISSUE]}), "gh: " + NO_ISSUE["message"] + "\n", exit=1)
 
     assert real_gh(fixture_gh).issues_state_labels([7, 8]) == {7: ("OPEN", ["orch:done"])}
+
+
+def test_an_issue_missing_from_the_second_request_leaves_the_rest_of_both_answered(fixture_gh):
+    first = range(1, 101)
+    fixture_gh.reply(issues_argv(*first), issues_reply(*first))
+    fixture_gh.reply(issues_argv(101, 102), json.dumps({
+        "data": {"repository": {"i101": None, "i102": issue_answer(102, "bug")}},
+        "errors": [dict(NO_ISSUE, path=["repository", "i101"])]}), "gh: no issue\n", exit=1)
+
+    answered = real_gh(fixture_gh).issues_state_labels(range(1, 103))
+    assert answered == {**{n: ("OPEN", []) for n in first}, 102: ("OPEN", ["bug"])}
 
 
 @pytest.mark.parametrize("stdout", [

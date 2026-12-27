@@ -602,9 +602,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               die. Not with --override
   issue labels <n>...         print one line per issue, in the order named: its
                               number, open or closed, then its labels joined
-                              by ", " (no labels: only number and state); a
-                              failed read dies naming the issue after the lines already
-                              printed; 1 on a usage error - recording no state
+                              by ", " (no labels: only number and state);
+                              exit 1, printing nothing, when the read fails or
+                              a number is no issue, a PR's included; 1 on a
+                              usage error - recording no state
   issue titles                print every open issue as <number><TAB><title>,
                               newest first; nothing when none is open; 1 on a
                               usage error or a gh failure - recording no state

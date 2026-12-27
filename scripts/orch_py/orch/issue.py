@@ -16,7 +16,9 @@ update, comment and publish read their body file whole where they check it, as
 bytes, and hand gh that text, so one that cannot be read dies `could not read
 <path>` before any GitHub call, where bash had gh fail on it at the write;
 fetch takes --trusted, new to its usage line, which refuses an issue that is
-not trusted, or whose trust cannot be checked, where bash only warned; and the
+not trusted, or whose trust cannot be checked, where bash only warned; labels
+makes one read for all its numbers and prints every line or none, refusing a PR's
+number, where bash read and printed one issue at a time; and the
 reason fetch's audit drift line gives where git fails to read HEAD is git's, as
 git_reason's docstring (orch/git.py) states.
 
@@ -166,17 +168,23 @@ class Issue:
     # --- issue labels ---
 
     def labels(self, args: List[str]) -> int:
-        """One line per issue, in the order named: its number, open or closed,
-        then its labels joined by ", ". Every number is checked before any
-        read; a failed read dies naming the issue, after the lines already
-        printed, and no later issue is read."""
+        """One line per issue, in the order named: its number as given, open or
+        closed, then its labels joined by ", ". Every number is checked before
+        the one read that answers them all. A failed read, or a number GitHub
+        holds no issue for, a PR's among them, dies with no line printed."""
         usage = "usage: orch.sh issue labels <n>..."
         if not args:
             die(usage)
         for n in args:
             require_issue_number(n, usage)
+        numbers = list(dict.fromkeys(int(n) for n in args))
+        answered = gh_or_die("read the labels of the named issues",
+                             self.gh.issues_state_labels, numbers)
         for n in args:
-            state, labels = gh_or_die("read issue #%s" % n, self.gh.issue_state_labels, int(n))
+            if int(n) not in answered:
+                die("#%s is not an issue of this repo" % n)
+        for n in args:
+            state, labels = answered[int(n)]
             joined = list_join(labels)
             print("%s %s%s" % (n, state_word(state), " " + joined if joined else ""))
         return 0

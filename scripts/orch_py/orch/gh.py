@@ -1240,6 +1240,11 @@ def labelled_pr(value: object, label: str) -> LabelledPr:
     return LabelledPr(number, title, head, cross_repository, approval_pr(pr), added, comments)
 
 
+# The most issues one issues_state_labels request asks for: the query travels as
+# one command argument, which about 1,500 issues would overflow.
+ISSUES_PER_REQUEST = 100
+
+
 def issues_state_labels_query(numbers: Sequence[int]) -> str:
     """The GraphQL query behind issues_state_labels: the state and labels of
     each issue of <numbers>, each under an alias of its own."""
@@ -2488,11 +2493,19 @@ class Gh:
 
     def issues_state_labels(self, numbers: Sequence[int]) -> Dict[int, Tuple[str, List[str]]]:
         """OPEN or CLOSED, and the labels, of each issue of <numbers>, by its
-        number, in one GraphQL read, none for no numbers. An issue GitHub holds
-        none of by its number, a PR's among them, is left out. Unparsed on an
-        answer that does not parse."""
-        if not numbers:
-            return {}
+        number, in one GraphQL read for each batch of up to
+        ISSUES_PER_REQUEST, none for no numbers. An issue GitHub holds none of
+        by its number, a PR's among them, is left out. One failed read fails
+        them all. Unparsed on an answer that does not parse."""
+        answered: Dict[int, Tuple[str, List[str]]] = {}
+        for start in range(0, len(numbers), ISSUES_PER_REQUEST):
+            batch = numbers[start:start + ISSUES_PER_REQUEST]
+            answered.update(self._issues_state_labels_batch(batch))
+        return answered
+
+    def _issues_state_labels_batch(
+            self, numbers: Sequence[int]) -> Dict[int, Tuple[str, List[str]]]:
+        """issues_state_labels of one batch, in one request."""
         try:
             answer = self._gh(["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
                                "-f", "query=" + issues_state_labels_query(numbers)])

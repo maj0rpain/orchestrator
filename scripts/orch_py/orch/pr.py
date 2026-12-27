@@ -557,15 +557,14 @@ def pr_publish(args: List[str], cmd: CheckoutRun) -> None:
     stdout_write("%d\n" % number)
 
 
-def referenced_issues(bodies: str) -> List[str]:
-    """The issue numbers <bodies> refers to (_REFERENCE), each in canonical
-    form, without leading zeros, in numeric order and once each - so #012
-    and #12 are one reference to issue 12."""
+def referenced_issues(bodies: str) -> List[int]:
+    """The issue numbers <bodies> refers to (_REFERENCE), in numeric order
+    and once each - so #012 and #12 are one reference to issue 12."""
     found: Set[int] = set()
     for line in bodies.split("\n"):
         for match in _REFERENCE.finditer(line):
             found.add(int(match.group(1)))
-    return [str(n) for n in sorted(found)]
+    return sorted(found)
 
 
 def last_release(cmd: CheckoutRun, base: str, default: str) -> Optional[MergedPrCreated]:
@@ -612,21 +611,19 @@ def pr_release(args: List[str], cmd: CheckoutRun) -> Optional[int]:
     bodies = listing_or_die(merged_prs_phrase(base, ""), cmd.adapters.gh().prs_merged_bodies,
                             base, last.created_at if last else "")
     refs = referenced_issues(bodies)
-    issues: List[str] = []
-    # The listing of open issues leaves pull requests out, so a reference to
-    # a PR, a closed issue or an unknown number gets no Closes line. It is
-    # read only when something is referenced, and even under --force.
-    if refs:
-        listed = gh_or_die("list the open issues", cmd.adapters.gh().issues_open_titles)
-        open_issues = {str(n) for n, _ in listed}
-        issues = [n for n in refs if n in open_issues]
+    # The read leaves out a number that is no issue, a PR's among them, so only a
+    # still-open issue gets a Closes line. It makes no request when nothing is
+    # referenced, and a failed one dies under --force too.
+    read = gh_or_die("read the state of the referenced issues",
+                     cmd.adapters.gh().issues_state_labels, refs)
+    issues = [n for n in refs if n in read and read[n][0] == "OPEN"]
     if not issues and not force:
         since = " since release PR #%d was opened" % last.number if last else ""
         die("nothing to close: no PR merged into %s%s refers to a still-open issue"
             " - pass --force to release anyway" % (base, since))
     # Only Summary: a release PR carries PRs already reviewed (#1387).
     body = pr_body_check(body_file, ("Summary",))
-    head = "".join("Closes #%s\n" % n for n in issues) + ("\n" if issues else "")
+    head = "".join("Closes #%d\n" % n for n in issues) + ("\n" if issues else "")
     # Not a draft: nothing after this would ever mark it ready.
     number = gh_or_die("open the release PR from " + base_into_default,
                        cmd.adapters.gh().pr_create, default, base, title, body=head + body)
