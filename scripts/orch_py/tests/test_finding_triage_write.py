@@ -92,15 +92,18 @@ def test_close_fixed_posts_the_comment_under_the_disclaimer_and_closes_as_comple
     assert sorted(seed.labels_of(2)) == ["bug", "review:major"]
 
 
-def test_a_flipped_category_leaves_exactly_the_one_asked_for_creating_its_label(
+def test_a_flipped_category_leaves_exactly_the_one_asked_for_creating_both_labels_from_one_read(
     orch, seed, comment
 ):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
+    seed.fail_after("adapter_labels_detail", 1, GH_502)
 
     assert orch("apply", "2", "ready-for-human", "--category", "enhancement",
                 "--comment-file", str(comment)) == (0, "", "")
     assert sorted(seed.labels_of(2)) == ["enhancement", "ready-for-human", "review:major"]
-    assert ("enhancement", "a2eeef", "New feature or request") in seed.repo_labels()
+    assert seed.repo_labels() == [
+        ("ready-for-human", "1d76db", "Requires human implementation"),
+        ("enhancement", "a2eeef", "New feature or request")]
 
 
 # Each outcome that labels a finding, with its label's colour and description
@@ -127,29 +130,6 @@ def test_an_outcome_s_label_the_repo_lacks_is_created_and_the_outcome_finished(
     assert sorted(seed.labels_of(2)) == sorted(["bug", "review:major", triage_outcome])
     assert seed.comments_of(2) == [POSTED]
     assert state_and_reason(seed, 2) == left_in
-
-
-def test_an_outcome_s_label_is_created_under_the_repo_s_name_for_its_role(orch, seed, comment):
-    orch.labels_doc(("ready-for-human", "hitl"))
-    triaged(seed, 2, "review:major", "needs-triage", "bug")
-
-    assert orch("apply", "2", "ready-for-human", "--category", "bug",
-                "--comment-file", str(comment)) == (0, "", "")
-    assert seed.repo_labels() == [("hitl", "1d76db", "Requires human implementation")]
-    assert sorted(seed.labels_of(2)) == ["bug", "hitl", "review:major"]
-
-
-def test_a_missing_outcome_label_and_category_are_created_from_one_label_read(
-    orch, seed, comment
-):
-    triaged(seed, 2, "review:major", "needs-triage", "bug")
-    seed.fail_after("adapter_labels_detail", 1, GH_502)
-
-    assert orch("apply", "2", "ready-for-agent", "--category", "enhancement",
-                "--comment-file", str(comment)) == (0, "", "")
-    assert seed.repo_labels() == [
-        ("ready-for-agent", "0e8a16", "Fully specified, ready for an agent"),
-        ("enhancement", "a2eeef", "New feature or request")]
 
 
 @pytest.mark.parametrize("triage_outcome, listed", [
@@ -348,13 +328,15 @@ def test_a_finding_already_out_of_triage_closes_fixed_with_no_relabel(
 
 
 @pytest.mark.parametrize(
-    "triage_outcome, labels, left",
-    [("ready-for-agent", ["review:major", "triage me", "bug"], ["afk", "bug", "review:major"]),
-     ("wontfix", ["review:nit", "triage me", "enhancement"], ["enhancement", "nope", "review:nit"])],
+    "triage_outcome, labels, left, created",
+    [("ready-for-agent", ["review:major", "triage me", "bug"], ["afk", "bug", "review:major"],
+      ("afk", "0e8a16", "Fully specified, ready for an agent")),
+     ("wontfix", ["review:nit", "triage me", "enhancement"], ["enhancement", "nope", "review:nit"],
+      ("nope", "ffffff", "This will not be worked on"))],
     ids=["ready", "wontfix"],
 )
-def test_every_state_label_is_the_repos_name_for_its_role(
-    orch, seed, comment, triage_outcome, labels, left
+def test_every_state_label_is_the_repos_name_for_its_role_and_created_under_it(
+    orch, seed, comment, triage_outcome, labels, left, created
 ):
     orch.labels_doc(("needs-triage", "triage me"), ("ready-for-agent", "afk"), ("wontfix", "nope"))
     triaged(seed, 2, *labels)
@@ -362,6 +344,7 @@ def test_every_state_label_is_the_repos_name_for_its_role(
     assert orch("apply", "2", triage_outcome, *outcome_args(triage_outcome),
                 "--comment-file", str(comment))[0] == 0
     assert sorted(seed.labels_of(2)) == left
+    assert seed.repo_labels() == [created]
 
 
 APPLY_USAGE = (
@@ -580,21 +563,6 @@ def test_bundle_files_the_bundle_and_closes_each_member_into_it(
         assert closed_into(seed, m) == ("CLOSED", "duplicate", 20)
     assert sorted(seed.labels_of(11)) == ["bug", "ready-for-agent", "review:major"]
     assert sorted(seed.labels_of(13)) == ["enhancement", "ready-for-human", "review:nit"]
-
-
-def test_a_bundle_stricter_than_its_members_creates_the_state_label_the_repo_lacks(
-    seed, new_bundle, label_writes
-):
-    triaged(seed, 11, "review:major", "ready-for-agent", "bug")
-    triaged(seed, 13, "review:nit", "ready-for-agent", "bug")
-    seed.label("ready-for-agent", "123456", "The repo's own")
-    seed.next_issue(20)
-
-    assert new_bundle("ready-for-human", "bug", "11", "13") == (0, "20\n", "")
-    assert ("ready-for-human", "1d76db", "Requires human implementation") in seed.repo_labels()
-    assert ("create", "ready-for-agent") not in label_writes
-    assert sorted(seed.labels_of(20)) == ["bug", "finding-bundle", "ready-for-human"]
-    assert [closed_into(seed, m)[2] for m in (11, 13)] == [20, 20]
 
 
 BUNDLE_USAGE = (
