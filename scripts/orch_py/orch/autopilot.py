@@ -134,10 +134,12 @@ read in one FAIL line, `could not read <path>`, where bash gave FAIL lines for
 every section. In a checkout whose flow state.json exists but cannot be read,
 `start` refuses a plan with no `## Host fallbacks` section and Pickup's minimal
 plan carries one, where bash took that state for a flow's from before 1.0.0 and
-required none. (25) Stale cleanup's stop names, as the session's log, only a
-file named in full as one, `<issue>-<phase>-<stamp>.log`, where bash took any
-`<issue>-<phase>-*.log`. (26) A stop gives the reason of a captured Pickup
-step (settled), the path of a side checkout whose state cannot be read
+required none. (25) Stale cleanup's stop names and quotes, as the session's
+log, only a file named in full as one, `<issue>-<phase>-<stamp>.log`, and none
+stamped before the claim's start, where that start reads as a time, where bash
+took the newest `<issue>-<phase>-*.log`, one from before the claim included.
+(26) A stop gives the reason of a captured Pickup step (settled), the path of a
+side checkout whose state cannot be read
 (flow_values), the reason the plan's Budget could not be recorded, the
 session log's path and a session's final reply each as one code span, where bash
 gave the reasons and the paths as they came and set the reply in asterisks. The
@@ -1233,8 +1235,9 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None],
     <claims> - as read when the tick began - held by this clone (its claim identity,
     standing.host_id) whose process is gone (liveness's to name) is a
     failure stop, naming the claim's own session log (liveness.claim_log),
-    never an earlier session's, and quoting its backstop line when it has one,
-    and both of the issue's records go with the claim. The tick's
+    never one stamped before the claim's start, where that start reads as a
+    time, and quoting its backstop line when it has one, and both of the
+    issue's records go with the claim. The tick's
     <labels_check> runs just before each stop, ahead of its stop record, so
     a check that dies ends the tick with the claim held, the issue not
     stopped and no stop record left. A stop that cannot land is contained:
