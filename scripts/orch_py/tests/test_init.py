@@ -29,11 +29,13 @@ USAGE = "orch: usage: orch.sh init <slug> [--issue N]\n"
 
 def checkout_git(root, dirty=(), base="main"):
     """A FakeGit at <root>, its origin a GitHub repo: <dirty> the paths its
-    status finds changed, <root>/.git its common directory, and <base> its
-    orchestrator.base setting when one is given."""
+    status finds changed, <root>/.git its common directory, made when it is
+    not there, and <base> its orchestrator.base setting when one is given."""
     git = FakeGit(GITHUB_ORIGIN, toplevel=str(root))
     git.at(str(root)).seed("dirty_paths", answer=list(dirty))
-    git.seed("git_common_dir", answer=str(root / ".git"))
+    common = root / ".git"
+    common.mkdir(exist_ok=True)
+    git.seed("git_common_dir", answer=str(common))
     if base is not None:
         git.seed("config_value", "orchestrator.base", answer=base)
     return git
