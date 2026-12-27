@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.15.23
+
+A failed `ticket-worktree add` no longer says it removed the ticket branch when git refused to (#6986). When git refuses to take the new ticket worktree or its branch back out, the message now says what is still there, gives git's reason and names the commands that clear it, so the add can be run again. Nothing is removed with force. When everything was taken back out, the message is the same as before.
+
+A base branch that runs no CI of its own no longer costs 20 GitHub requests each time the watcher or `orch.sh review base-ci` reads its CI (#6990). One request now first tells which of the base's 20 newest commits have any check, and only those commits have their checks read, so such a base costs one request a reading. Commits without checks between checked ones, such as release commits, are passed without a request each too. A base whose newest commit can be judged at once costs two requests instead of one. Every verdict, message and exit code stays as it was.
+
+A waiting `verification run` call reads whether its runner is still alive at most about once a second, plus once when its block is spent, instead of at every poll interval (#6991). On a machine with no `/proc` (macOS) each of those reads starts a `ps`, so a waiting call now starts about one a second instead of five. A finished run is delivered as quickly as before; a runner that died leaving no status is noticed up to about a second later, and is never reported as still running.
+
 ## 7.15.22
 
 `orch.sh state set` checks the value against the key it is stored under before it writes (#6978). `issue` and `budget` take a plain number of 1 or more, or `null`, and `flake_rerun_used` takes `true` or `false`. Any other value is refused with `state set <key> wants <shape>, got: <value>`, and `state.json` is left as it was. A mistyped value used to be stored as text: `state set budget three` made the review loop run the default 5 iterations without a message, and `state set issue '#12'` let the flow leave the spec phase and die later.
