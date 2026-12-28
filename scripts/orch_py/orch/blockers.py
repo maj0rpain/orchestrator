@@ -11,11 +11,10 @@ Status file modules read it; the gh adapter owns the reads themselves.
 """
 from __future__ import annotations
 
-import re
 from collections import deque
 from typing import List, Mapping, Optional, Sequence, Tuple, TypeVar, Union
 
-from orch.common import die
+from orch.common import die, plain_number
 from orch.gh import ClosingPr, IssueBlocker, ListedBlocker, gh_or_die
 
 # A blocker as either read answers it.
@@ -83,9 +82,10 @@ def issue_number_list(flag: str, text: str) -> List[int]:
     """The one parser of a comma list of issue numbers: sorted and
     de-duplicated. Dies naming <flag> and the whole list on any entry that is
     not a plain issue number, an empty one included."""
-    if not re.fullmatch(r"[0-9]+(,[0-9]+)*", text):
+    entries = text.split(",")
+    if not all(plain_number(entry) for entry in entries):
         die("%s must be plain issue numbers, got: %s" % (flag, text))
-    return sorted({int(entry) for entry in text.split(",")})
+    return sorted({int(entry) for entry in entries})
 
 
 def flag_value_once(usage: str, given: bool, left: int) -> None:

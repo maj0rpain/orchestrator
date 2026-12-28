@@ -11,14 +11,18 @@ every run:
 - the number tests: plain_number, plain_positive_number (no leading zero),
   is_positive_int, canonical_number (a plain number without its leading
   zeros), int_as_test_reads (an integer as bash's test reads it), and
-  is_number and is_positive_number, the decimal-number tests;
+  is_number and is_positive_number, the decimal-number tests, with
+  MAX_DIGITS, the most digits each takes, a decimal number's fraction apart;
+  and is_json_number, whether a value read from JSON is a number;
 - the whitespace and words: SPACE, the ASCII set bash's [:space:] names,
   trim over it, IFS, the characters bash's read splits on, read_words, the
   split bash's read -r makes, and require_poll_knobs, the check a waiting
   verb reads its knobs with;
 - the line helpers: without_cr, first_line, lines_of, byte_lines and
   join_lines (awk's records read and printed), and list_join;
-- the tolerant JSON read: json_object, a text's object or an empty one;
+- the tolerant JSON reads: json_int, the integer reader that keeps one
+  over-long integer from costing the whole text, and json_object, a text's
+  object or an empty one;
 - the file reads: read_text (as bash's $(<file) gives it), read_raw,
   read_bytes, read_bytes_opt, file_lines and nonempty_file, the dying reads
   read_or_die, read_existing_or_die, read_text_or_die, file_or_die,
@@ -146,10 +150,15 @@ def _stream_write(stream, text: str) -> None:
     buffer.flush()
 
 
+# The most digits of a plain number, as many as a 64-bit number has: a longer
+# text is no number, and int may refuse it.
+MAX_DIGITS = 20
+
+
 def plain_number(text: str) -> bool:
-    """Whether <text> is a plain number: one or more ASCII digits and nothing
-    else."""
-    return text.isdigit() and text.isascii()
+    """Whether <text> is a plain number: 1 to MAX_DIGITS ASCII digits and
+    nothing else."""
+    return len(text) <= MAX_DIGITS and text.isdigit() and text.isascii()
 
 
 def canonical_number(text: str) -> str:
@@ -170,13 +179,14 @@ SPACE = " \t\n\r\v\f"
 
 def int_as_test_reads(text: str) -> Optional[int]:
     """<text> as bash's test reads an integer for -eq, -gt and -lt; None where
-    test would refuse it ("integer expected"), as for an empty text, a word or
-    a Python-only spelling such as `1_0`."""
+    test would refuse it ("integer expected"), as for an empty text, a word, a
+    Python-only spelling such as `1_0` or more digits than a plain number
+    has."""
     stripped = text.strip(SPACE)
     if not stripped:
         return None
     digits = stripped[1:] if stripped[0] in "+-" else stripped
-    if not (digits.isdigit() and digits.isascii()):
+    if not plain_number(digits):
         return None
     return int(stripped, 10)
 
@@ -222,21 +232,30 @@ def read_words(text: str, count: int) -> List[str]:
 
 def is_number(text: str) -> bool:
     """Whether <text> is a non-negative decimal number: digits with at most
-    one point, and not the point alone."""
+    one point, and not the point alone. The digits before the point are a
+    plain number (plain_number), so its float is finite; those after it are
+    unlimited."""
     if not text or not text.isascii():
         return False
     left, dot, right = text.partition(".")
     if not dot:
-        return left.isdigit()
+        return plain_number(left)
     if "." in right:
         return False
-    return bool(left or right) and (not left or left.isdigit()) and (not right or right.isdigit())
+    return (bool(left or right) and (not left or plain_number(left))
+            and (not right or right.isdigit()))
 
 
 def is_positive_number(text: str) -> bool:
     """Whether <text> is a number (is_number) above zero: some character of
     it neither a zero nor the point."""
     return is_number(text) and text.strip("0.") != ""
+
+
+def is_json_number(value: object) -> bool:
+    """Whether <value>, as json.loads gives it, is a number, never a boolean.
+    It may be of any size, a NaN or an infinity."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def require_poll_knobs(knobs: Sequence[Tuple[str, str]], code: int = 1) -> None:
@@ -393,15 +412,25 @@ def lines_of(text: str) -> List[str]:
     return lines
 
 
+def json_int(text: str) -> Union[int, float]:
+    """The JSON integer <text>, for json.loads's parse_int: a float, an
+    infinity where it is too large for one, when it has more digits than a
+    plain number (int_as_test_reads). int refuses an integer of more than 4300
+    digits, which would fail the whole text it stands in."""
+    value = int_as_test_reads(text)
+    return float(text) if value is None else value
+
+
 def json_object(text: str) -> Dict[str, Any]:
-    """The JSON object <text> holds; an empty one where it holds none, a text
-    cut short or nested too deep among them."""
+    """The JSON object <text> holds, its integers as json_int reads them; an
+    empty one where it holds none, a text cut short or nested too deep among
+    them."""
     # Deferred: the hooks load this module on every call, most of which read
     # no JSON.
     import json
 
     try:
-        value = json.loads(text)
+        value = json.loads(text, parse_int=json_int)
     except (ValueError, RecursionError):
         # A text nested too deep is a RecursionError.
         return {}

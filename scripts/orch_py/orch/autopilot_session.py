@@ -1,7 +1,8 @@
 """The Autopilot session module, a concept module with no noun: the autopilot
 concept every noun reads. Whether this is an autopilot session, where a
-clone's autopilot files live, the UTC timestamps the pause files hold, every
-Limit pause as one LimitPause value per kind - usage_pause, github_pause and
+clone's autopilot files live, the UTC timestamps the pause files hold, the
+reset a session log names as epoch seconds (logged_reset), every Limit pause
+as one LimitPause value per kind - usage_pause, github_pause and
 early_pause, each holding its file's path, whether the hour cap applies, and
 its held line's wording and stream, with its held read, ends, put, cap and
 extend, the hour cap stated once in the module - and the GitHub limit record the
@@ -20,16 +21,19 @@ import os
 import time
 from collections import namedtuple
 
-from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, file_write_atomic, read_text,
-                         read_text_or_die, rm_f, warn)
+from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, file_write_atomic, is_json_number,
+                         plain_number, read_text, read_text_or_die, rm_f, warn)
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Callable, List, Mapping, Optional, Tuple
+    from typing import Any, Callable, List, Mapping, Optional, Tuple
 
 # A GitHub pause is never recorded further ahead than this many seconds:
 # no GitHub limit names a later reset.
 AUTOPILOT_GITHUB_PAUSE_MAX = 3600
+
+# 9999-12-31T23:59:59Z, the last moment a UTC timestamp can write and read back.
+LAST_EPOCH = 253402300799
 
 
 def autopilot_active(env: Mapping[str, str]) -> bool:
@@ -55,6 +59,21 @@ def iso_epoch(text: str) -> Optional[int]:
         return calendar.timegm(time.strptime(text, UTC_STAMP_FORMAT))
     except ValueError:
         return None
+
+
+def logged_reset(value: Any) -> Optional[int]:
+    """The usage reset <value>, a JSON number or a digits text from a session
+    log, as epoch seconds, a fraction floored. None for any other value, and
+    for a number that is no moment from 1 to LAST_EPOCH. Never raises."""
+    if isinstance(value, str) and plain_number(value):
+        epoch = int(value)
+    elif is_json_number(value):
+        epoch = value
+    else:
+        return None
+    # Compared before int, which raises on a NaN or an infinity: neither is in
+    # the range.
+    return int(epoch) if 1 <= epoch < LAST_EPOCH + 1 else None
 
 
 def autopilot_dir(main: str) -> str:

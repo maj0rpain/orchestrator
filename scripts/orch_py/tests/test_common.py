@@ -1,5 +1,5 @@
-"""The primitives of orch.common no concept owns: an integer as bash's test
-reads one, the move of named files aside into a folder, the two runners that
+"""The primitives of orch.common no concept owns: the most digits of a number,
+an integer as bash's test reads one, the move of named files aside into a folder, the two runners that
 read a caught death as a status, the file writer the fake stores share, the
 read that dies on a file that exists but cannot be read, the read that dies on
 a file that is missing or cannot be read, the read that strips trailing
@@ -12,14 +12,28 @@ import sys
 import pytest
 
 from conftest import died_of, files_under, unreadable
-from orch.common import (capture, file_or_die, file_write, int_as_test_reads, move_files_aside,
-                         read_existing_or_die, read_or_die, read_raw, read_text_or_die,
-                         rm_rf_or_raise, subshell)
+from orch.common import (capture, file_or_die, file_write, int_as_test_reads, is_number,
+                         move_files_aside, plain_number, read_existing_or_die, read_or_die,
+                         read_raw, read_text_or_die, rm_rf_or_raise, subshell)
+
+
+def test_a_plain_number_has_at_most_20_digits():
+    assert [plain_number("9" * digits) for digits in (20, 21, 5000)] == [True, False, False]
 
 
 def test_int_as_test_reads_parses_ascii_integers_and_rejects_non_integers():
     assert [int_as_test_reads(t) for t in (" 3\n", "-0", "007", "", "3x", "1_0", "٣")] == [
         3, 0, 7, None, None, None, None]
+
+
+def test_int_as_test_reads_takes_at_most_20_digits_its_sign_apart():
+    assert [int_as_test_reads(t) for t in ("-" + "9" * 20, "9" * 21, "9" * 5000)] == [
+        -99999999999999999999, None, None]
+
+
+def test_a_decimal_number_has_at_most_20_digits_before_its_point():
+    assert [is_number(t) for t in ("9" * 20 + "." + "9" * 5000, "9" * 21, "9" * 21 + ".5")] == [
+        True, False, False]
 
 
 def test_the_named_files_that_exist_move_aside_into_the_folder_made_for_them(tmp_path):

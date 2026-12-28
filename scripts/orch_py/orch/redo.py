@@ -61,7 +61,8 @@ def redo_retire_plan(issue: str, slug: str, branch: str, redo_count: str) -> Tup
     midway = redo_midway(issue, slug, branch, redo_count)
     if midway is not None:
         return midway, True
-    # A count bash arithmetic reads as 0 - empty, or a word - counts on from 0.
+    # A count int_as_test_reads refuses - empty, a word or more than 20 digits -
+    # counts on from 0.
     count = int_as_test_reads(redo_count)
     return str((count or 0) + 1), False
 

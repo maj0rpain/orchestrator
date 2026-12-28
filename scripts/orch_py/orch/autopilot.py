@@ -3188,8 +3188,9 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
     held (or, with none before, any claim now), decides a stop; a released
     one is no stop, only a note. The limit pause is the reset the session
     named, or one hour on; the early pause is the five-hour window's
-    resetsAt when its utilization is 0.9 or more, whatever the outcome; the
-    usage pause file is extended once, with the later. A hit file naming a
+    reset (logged_reset of its resetsAt, None when it names none) when its
+    utilization is 0.9 or more, whatever the outcome; the usage pause file
+    is extended once, with the later. A hit file naming a
     reset, with no usage limit, is a GitHub limit stop extending the GitHub
     pause. Any other failure stop shows the session's final reply, when it
     gave one, as a code span. Every stop goes through stop_attempts: 1 when

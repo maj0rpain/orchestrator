@@ -45,6 +45,19 @@ def test_a_state_file_nested_too_deep_is_a_failed_read(tmp_path):
     assert flow_state_get_many(str(state), ["slug"]) is None
 
 
+@pytest.mark.parametrize("number", ["9" * 5000, "1e999", "-1e999"],
+                         ids=["5000-digits", "1e999", "minus-1e999"])
+def test_a_number_too_large_reads_as_its_text_before_and_after_a_write(tmp_path, number):
+    state = tmp_path / "state.json"
+    # Written as text: json.dumps writes no such number.
+    state.write_text('{"phase":"plan","budget":%s}' % number)
+
+    assert flow_state_get_many(str(state), ["budget"]) == {"budget": number}
+    assert phase_write_try(str(state), "review") is True
+    assert flow_state_get_many(str(state), ["phase", "budget"]) == {
+        "phase": "review", "budget": number}
+
+
 def test_a_missing_state_file_is_a_failed_read(tmp_path):
     assert flow_state_get_many(str(tmp_path / "state.json"), ["slug"]) is None
 
@@ -123,7 +136,8 @@ def test_a_required_value_dies_through_the_code_it_is_given(capsys):
 
 
 @pytest.mark.parametrize("value, number", [("42", 42), ("abc", "abc"), ("12x", "12x"),
-                                           ("-3", "-3")])
+                                           ("-3", "-3"), ("9" * 5000, "9" * 5000)],
+                         ids=["number", "word", "digits-first", "signed", "5000-digits"])
 def test_a_recorded_number_is_an_int_only_when_it_is_a_plain_number(value, number):
     assert recorded_number(value) == number
 
