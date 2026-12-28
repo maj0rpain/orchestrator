@@ -1085,7 +1085,8 @@ def watch_verb(ap: Autopilot, every: int) -> int:
             main = ap.git.main_checkout()
             if main is None:
                 # A Ctrl-C reaches the read's git process too and fails the
-                # read, so a recorded stop is that failure's cause.
+                # read, so a recorded stop is that failure's cause. That is why
+                # main_checkout_or_die, which dies at once, is not called here.
                 if wakeup.sleep(0):
                     return 0
                 checkouts_unreadable()
