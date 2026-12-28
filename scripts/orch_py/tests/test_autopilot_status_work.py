@@ -495,27 +495,19 @@ def failing_read(*_):
     raise GhFailed("git could not read it")
 
 
-class Unread(TickCountingGh):
-    """A GitHub that answers no look at a PR."""
-
-    def pr_look(self, n):
-        raise GhFailed("HTTP 502\n")
-
-
-@pytest.mark.parametrize("change, gh_class", [
-    (lambda t: t.seed.fail("adapter_pr_authored", "HTTP 502"), TickCountingGh),
-    (lambda t: (t.seed.pr_labels(13), t.seed.fail("adapter_pr_for_approval", "HTTP 502")),
-     TickCountingGh),
-    (lambda t: [unchecked(t, pr) for pr in (12, 13, 14)], TickCountingGh),
-    (lambda t: None, Unread),
-    (lambda t: t.seed.fail("adapter_prs_open_labelled", API_LIMIT + "\n"), TickCountingGh),
+@pytest.mark.parametrize("change", [
+    lambda t: t.seed.fail("adapter_pr_authored", "HTTP 502"),
+    lambda t: (t.seed.pr_labels(13), t.seed.fail("adapter_pr_for_approval", "HTTP 502")),
+    lambda t: [unchecked(t, pr) for pr in (12, 13, 14)],
+    lambda t: t.seed.fail("adapter_pr_look", "HTTP 502"),
+    lambda t: t.seed.fail("adapter_prs_open_labelled", API_LIMIT + "\n"),
 ], ids=["the batch PR", "a PR that changed", "the approvals", "its checks", "a GitHub pause"])
-def test_a_base_that_could_not_be_judged_keeps_its_last_item(t, change, gh_class):
+def test_a_base_that_could_not_be_judged_keeps_its_last_item(t, change):
     batch = under_test(t)
     change(t)
 
     t.after(60)
-    assert t.tick(gh_class=gh_class) == 0
+    assert t.tick() == 0
     assert work(t) == [item("ci", 12, 13, 14, batch=batch)]
 
 

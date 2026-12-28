@@ -29,6 +29,8 @@ from test_autopilot_tick import (NOW, TickCountingGh, Ticker, assert_untouched, 
 NOON = iso(NOW - 6 * 3600)
 # The base's tip and the commits before it, newest first.
 TIP, OLDER, OLDEST = "1" * 40, "2" * 40, "3" * 40
+# The GitHub operation by which the queue reads one PR.
+LOOK = "adapter_pr_look"
 
 
 class Queue(Ticker):
@@ -799,7 +801,7 @@ def test_wait_files_that_cannot_be_listed_are_warned_of_and_the_queue_goes_on(t,
 
 @pytest.mark.parametrize("operation", [
     "adapter_prs_open_labelled", "adapter_issues_state_labels", "adapter_commits_with_checks",
-    "adapter_commit_checks", "adapter_commits_compared", "adapter_pr_look"])
+    "adapter_commit_checks", "adapter_commits_compared", LOOK])
 def test_a_failed_read_neither_starts_nor_ends_a_wait(t, operation):
     t.unwatched()
     t.approved(7, 12)
@@ -1076,8 +1078,7 @@ def test_an_unanswered_merge_that_did_not_land_is_made_by_the_next_tick(t, capsy
      "could not fetch main: fatal: no route"),
     (lambda t: t.base(), "git could not list the commits of main"),
     (lambda t: t.seed.fail("adapter_commits_with_checks", "HTTP 502"), "HTTP 502"),
-    (lambda t: (t.seed.commit_checks(TIP, PASSED),
-                t.seed.fail("adapter_commit_checks", "HTTP 502")), "HTTP 502"),
+    (lambda t: t.seed.fail("adapter_commit_checks", "HTTP 502"), "HTTP 502"),
     (lambda t: t.seed.fail("adapter_commits_compared", "HTTP 502"), "HTTP 502"),
     (lambda t: t.seed.fail(LOOK, "HTTP 502"), "HTTP 502"),
 ], ids=["the fetch", "the base's commits", "which base commits have checks",
@@ -1085,6 +1086,7 @@ def test_an_unanswered_merge_that_did_not_land_is_made_by_the_next_tick(t, capsy
 def test_a_failed_read_changes_nothing_and_logs_one_line(t, capsys, fail, reason):
     t.unwatched()
     t.approved(7, 12)
+    t.seed.commit_checks(TIP, PASSED)
     fail(t)
     before = t.seed.settled()
 
@@ -1255,7 +1257,6 @@ def test_a_failed_label_check_stops_the_tick_before_the_step_s_claim(t, capsys):
 
 # --- the queue between two ticks ----------------------------------------------------
 
-LOOK = "adapter_pr_look"
 LOOK_RECORD = "queue-look"
 
 

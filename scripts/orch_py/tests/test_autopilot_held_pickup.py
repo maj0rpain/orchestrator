@@ -185,8 +185,7 @@ def test_sync_detection_s_readings_of_the_prs_and_the_base_are_taken_over(r):
     (lambda r: r.seed.fail("adapter_prs_open_mergeability", "HTTP 502"), "HTTP 502"),
     (lambda r: r.seed.fail("adapter_pr_checks", "HTTP 502"), "HTTP 502"),
     (lambda r: r.seed.fail("adapter_commits_with_checks", "HTTP 502"), "HTTP 502"),
-    (lambda r: (r.seed.commit_checks(TIP, PASSED),
-                r.seed.fail("adapter_commit_checks", "HTTP 502")), "HTTP 502"),
+    (lambda r: r.seed.fail("adapter_commit_checks", "HTTP 502"), "HTTP 502"),
     (lambda r: r.git.seed("fetch_branch", "main", answer=GitFailure(1, "fatal: no route\n")),
      "could not fetch main: fatal: no route"),
 ], ids=["the open PRs", "the pr's checks", "which base commits have checks", "the base's checks",
@@ -197,6 +196,7 @@ def test_a_failed_read_warns_and_leaves_the_review_for_the_next_tick(r, capsys, 
     r.review(7, 12)
     r.flowing(8)
     r.set("cap", "1")
+    r.seed.commit_checks(TIP, PASSED)
     before = (r.labels(7), r.seed.comments_of(7))
     break_read(r)
 
