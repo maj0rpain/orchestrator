@@ -24,9 +24,9 @@ from pathlib import Path
 import pytest
 
 from conftest import (TICKET7, TICKET_PARENT, added, am_stopped, chmodded, committed, died_of,
-                      exclude_of, files_under, git_of, has_branch, has_report, lock_ref, mid_rebase,
-                      move_elsewhere, no_worktrees, orch_tw, post_checkout, read_only, rebasing,
-                      report_path, run_git, run_git_failing, save_report, stopped_am,
+                      exclude_of, files_under, git_of, has_branch, has_report, lock_ref,
+                      mid_rebase, move_elsewhere, no_worktrees, orch_tw, post_checkout, read_only,
+                      rebasing, report_path, run_git, run_git_failing, save_report, stopped_am,
                       stopped_am_in_rebase, tip, worktree_add, wt_path)
 from orch import ticket_worktree
 from orch.checkout import BoundCheckout

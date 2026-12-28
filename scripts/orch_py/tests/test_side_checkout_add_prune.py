@@ -36,9 +36,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GITHUB_ORIGIN, CloseRaising, CountingGh, CountingGit, ReadCountingGit,
-                      SideCheckouts, block_archive, fake, hold_flow, linked_worktree, opens_tally,
-                      outcome, sha_of, wt_dir)
+from conftest import (EXCLUDE_LINES, GITHUB_ORIGIN, CloseRaising, CountingGh, CountingGit,
+                      ReadCountingGit, SideCheckouts, block_archive, fake, hold_flow,
+                      linked_worktree, opens_tally, outcome, sha_of, wt_dir)
 from orch import side_checkout
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
@@ -909,8 +909,7 @@ def test_add_prints_the_new_side_checkout_s_path_alone_its_sweep_on_stderr(capsy
 
     assert add(capsys, adding, "Alpha") == (0, path + "\n", "no finished side checkouts\n")
     assert marker.read_text() == ""
-    assert (adding.tmp_path / "git-dir" / "info" / "exclude").read_text() == (
-        ".orchestrator/\n.scratch/\n")
+    assert (adding.tmp_path / "git-dir" / "info" / "exclude").read_text() == EXCLUDE_LINES
 
 
 def test_add_with_an_issue_writes_it_into_the_marker(capsys, adding):

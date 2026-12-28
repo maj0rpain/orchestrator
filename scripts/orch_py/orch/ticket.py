@@ -22,7 +22,10 @@ them as written; parent, next, list, block, unblock, exists and publish
 keep it as written; and merge refuses a number with a leading zero
 (ticket_worktree_number). Publish reads its body file whole where it
 checks it, so one that cannot be read dies `could not read <path>` before any
-GitHub call, where bash had gh fail on it at the create. The clean-tree checks
+GitHub call, where bash had gh fail on it at the create. Report save adds the
+clone's missing git exclude lines before it makes the reports directory, dying
+where it cannot, where bash added none, and reads the report file ahead of
+both, so one it cannot read makes no directory. The clean-tree checks
 of merge, and of the teardown reclaim runs, read the working tree as
 BoundCheckout.tree_status does, whose docstring (orch/checkout.py) states how
 that departs. And the reason given for merge's failed rebase, and for a failed
@@ -77,6 +80,7 @@ from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (COMPLETED, GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
 from orch.git import git_failed, git_reason
+from orch.git_helpers import exclude_orch_dirs
 from orch.markdown import fence_closer, section_spans
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.ticket_worktree import (NONE, TICKET_TEARDOWN_BRANCH_FAILED, WORKTREE, TicketFacts,
@@ -583,10 +587,12 @@ def ticket_report(args: List[str], _gh_of, checkout: BoundCheckout) -> None:
     """`ticket report save <n> <file> | show <n>`: a returned ticket report
     outlives the driver session as .orchestrator/reports/<n>.md, at
     <checkout>'s directory. A save replaces an earlier one, through a
-    temporary file beside it; a missing or empty file is refused with
-    nothing written, a reports directory it cannot make is named under
-    <checkout>'s root, and `show` prints the saved bytes as they are, dying
-    when no report is saved."""
+    temporary file beside it; a missing, empty or unreadable file is refused
+    with nothing written. The plugin's git exclude lines are added before the
+    first write (exclude_orch_dirs), as no init may have run in the clone; a
+    later failure leaves them there. A reports directory it cannot make is
+    named under <checkout>'s root. `show` prints the saved bytes as they are,
+    dying when no report is saved, and writes nothing."""
     op, rest = (args[0], args[1:]) if args else ("", [])
     directory = ticket_reports_dir(checkout.directory)
     if op not in ("save", "show") or len(rest) != (2 if op == "save" else 1):
@@ -607,10 +613,13 @@ def ticket_report(args: List[str], _gh_of, checkout: BoundCheckout) -> None:
     report = rest[1]
     if not nonempty_file(report):
         die("report file %s is missing or empty - nothing saved" % report)
-    mkdir_p_or_die(directory, "could not create " + ticket_reports_dir(checkout.root))
     unsaved = "could not save ticket #%s's report" % n
-    text = read_raw(report)
-    if text is None or not file_write_atomic(saved, text, make_directory=False):
+    returned = read_raw(report)
+    if returned is None:
+        die(unsaved)
+    exclude_orch_dirs(checkout.git)
+    mkdir_p_or_die(directory, "could not create " + ticket_reports_dir(checkout.root))
+    if not file_write_atomic(saved, returned, make_directory=False):
         die(unsaved)
 
 

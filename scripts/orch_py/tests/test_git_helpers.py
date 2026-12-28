@@ -1,15 +1,16 @@
 """orch.git_helpers' git exclude writer and its missing-lines question, on a
-real repository, but for the writer's refusals on a failed read and on a common
-directory that is not there, which run on FakeGit."""
+real repository, but for the writer's refusals on a failed read, on a common
+directory that is not there and on an exclude file that cannot be written, which
+run on FakeGit."""
 from __future__ import annotations
 
 import pytest
 
 from conftest import (FLAG_ECHOED, committed, common_dir_git, died_of, exclude_of, git_repo,
-                      worktree_add, write)
+                      unwritable_exclude, worktree_add, write)
 from orch.git import Git
 from orch.git_fake import FakeGit
-from orch.git_helpers import exclude_line, exclude_missing
+from orch.git_helpers import exclude_line, exclude_missing, exclude_orch_dirs
 
 NO_COMMON_DIR = (1, "", "orch: could not find the clone's git common directory\n")
 
@@ -78,3 +79,14 @@ def test_the_exclude_writer_refuses_and_makes_nothing_with_no_common_directory(
     assert died_of(capsys, lambda: exclude_line(["probe/"], git)) == NO_COMMON_DIR
 
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("common_there", [True, False], ids=["unwritable", "no-common-directory"])
+def test_the_exclude_writer_dies_with_the_exit_code_it_is_given(tmp_path, capsys, common_there):
+    _, _, stderr = NO_COMMON_DIR
+    git = FakeGit()
+    if common_there:
+        stderr = unwritable_exclude(tmp_path)
+        git.seed("git_common_dir", answer=str(tmp_path / ".git"))
+
+    assert died_of(capsys, lambda: exclude_orch_dirs(git, 2)) == (2, "", stderr)

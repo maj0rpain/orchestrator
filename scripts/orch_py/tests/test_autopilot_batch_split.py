@@ -237,14 +237,23 @@ def test_a_rerun_not_shown_yet_whose_repeat_is_refused_is_waited_for_up_to_the_l
 
 
 BOTH_FAILED = [build("fail"), SeededCheck("fail", "test", attempt="1", run=OTHER_RUN)]
-OTHER_PASSED = [build("fail"), SeededCheck("pass", "test", attempt="2", run=OTHER_RUN)]
 
 
-def test_a_batch_is_split_once_its_accepted_rerun_is_over_where_another_run_s_was_refused(t):
+def both_failed_one_refused(t):
+    """The batch PR of PRs #12, #13 and #14 after a tick at which both of its runs had
+    failed: GitHub refused the rerun of RUN and accepted that of OTHER_RUN."""
     batch = under_test(t)
     answers(t, batch, "tworuns", *BOTH_FAILED)
     refused(t)
     assert t.tick() == 0
+    return batch
+
+
+OTHER_PASSED = [build("fail"), SeededCheck("pass", "test", attempt="2", run=OTHER_RUN)]
+
+
+def test_a_batch_is_split_once_its_accepted_rerun_is_over_where_another_run_s_was_refused(t):
+    batch = both_failed_one_refused(t)
     assert t.seed.reruns() == [OTHER_RUN]
     assert_going_on(t, batch)
 
@@ -268,10 +277,7 @@ def test_an_accepted_rerun_not_shown_yet_is_waited_for_where_another_run_s_is_ov
 
 
 def test_two_failed_runs_are_both_asked_for_again_once_the_grace_of_the_accepted_one_is_over(t):
-    batch = under_test(t)
-    answers(t, batch, "tworuns", *BOTH_FAILED)
-    refused(t)
-    assert t.tick() == 0
+    batch = both_failed_one_refused(t)
     assert t.seed.reruns() == [OTHER_RUN]
 
     t.after(GRACE - 1)
@@ -284,10 +290,7 @@ def test_two_failed_runs_are_both_asked_for_again_once_the_grace_of_the_accepted
 
 
 def test_two_failed_runs_both_refused_once_the_grace_is_over_split_the_batch_at_the_limit(t):
-    batch = under_test(t)
-    answers(t, batch, "tworuns", *BOTH_FAILED)
-    refused(t)
-    assert t.tick() == 0
+    batch = both_failed_one_refused(t)
 
     for since in (GRACE, HOUR - 1):
         t.after(since)

@@ -40,19 +40,23 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import (
+    EXCLUDE_LINES,
     VERIFICATION_KNOBS,
     FakeClock,
     before_first_call,
     committed,
     died_of,
+    exclude_of,
     file_texts,
     git_repo,
     gone,
     kill_recorded,
     needs_proc,
     run_git as git,
+    seed_common_dir,
     stop,
     until,
+    unwritable_exclude,
     verification_records as records,
     verification_store,
     worktree_add,
@@ -88,9 +92,10 @@ ENDED = "orch: the run ended without a status - run the same command again\n"
 
 
 def one_commit_repo(root):
-    """A repository at <root> with one commit: its root, resolved as git
-    names it."""
+    """A repository at <root> with one commit and no exclude file: its root,
+    resolved as git names it."""
     git_repo(root)
+    exclude_of(root).unlink()
     committed(root, {"README.md": "readme\n"}, "first")
     return root.resolve()
 
@@ -104,8 +109,8 @@ def repo_template(tmp_path_factory):
 
 @pytest.fixture
 def repo(tmp_path, repo_template):
-    """A repository at tmp_path/repo with one commit: its root, resolved as
-    git names it."""
+    """A repository at tmp_path/repo with one commit and no exclude file: its
+    root, resolved as git names it."""
     root = tmp_path / "repo"
     shutil.copytree(str(repo_template), str(root), symlinks=True)
     return root.resolve()
@@ -113,9 +118,9 @@ def repo(tmp_path, repo_template):
 
 @pytest.fixture(scope="module")
 def refusing_repo(tmp_path_factory):
-    """A repository with one commit shared by the module's cases that never
-    touch the store - the refusal cases and the stop with no run: its
-    root."""
+    """A repository with one commit and no exclude file, shared by the
+    module's cases that write nothing in it - the refusal cases and the stop
+    with no run: its root."""
     return one_commit_repo(tmp_path_factory.mktemp("refusing") / "repo")
 
 
@@ -143,9 +148,12 @@ def verify(root, *argv, **knobs):
         return died.code
 
 
-def died_on(capsys, fake):
+def died_on(capsys, root, fake):
     """How `verification run true` dies in-process on the git adapter <fake>,
-    under KNOBS: its exit code, stdout and stderr."""
+    a FakeGit whose main checkout is made <root> and its common directory
+    <root>/.git, under KNOBS: its exit code, stdout and stderr."""
+    fake.seed("main_checkout", answer=str(root))
+    seed_common_dir(fake, root)
     return died_of(capsys, lambda: verification.run(
         ["run", "true"], run_context(fake, dict(os.environ, **KNOBS))))
 
@@ -193,6 +201,32 @@ def test_a_run_finishing_inside_the_call_is_delivered_whole_with_its_status(repo
     assert (code, out, err) == (3, "out\n", "err\n")
 
 
+def test_a_run_excludes_the_plugin_s_directories(repo):
+    assert verify(repo, "run", "true") == 0
+
+    assert exclude_of(repo).read_text() == EXCLUDE_LINES
+
+
+def test_an_exclude_file_that_cannot_be_written_refuses_a_run_before_it_writes_anything(
+        repo, capsys):
+    stderr = unwritable_exclude(repo)
+
+    assert (verify(repo, "run", "true"), capsys.readouterr()) == (1, ("", stderr))
+    assert not (repo / ".orchestrator").exists()
+
+
+def test_a_run_begun_beside_an_untracked_scratch_file_with_no_exclude_lines_is_attached_to(
+        repo, tmp_path, capsys):
+    command = endless(tmp_path)
+    write(repo, ".scratch/draft.md", "a draft")
+    record = started(capsys, repo, tmp_path, command)
+
+    code = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
+
+    assert (code, capsys.readouterr()) == (75, ("", STILL))
+    assert (records(repo), starts(tmp_path)) == ([record.name], 1)
+
+
 def test_a_run_still_going_exits_75_and_the_same_line_again_attaches(repo, tmp_path, capsys):
     command = gated(tmp_path)
 
@@ -227,6 +261,7 @@ def test_a_knob_out_of_range_is_refused(refusing_repo, capsys, verb, knob, value
 
     assert (code, capsys.readouterr().err, records(refusing_repo)) == (
         1, "orch: %s\n" % message, [])
+    assert not exclude_of(refusing_repo).exists()
 
 
 @pytest.fixture
@@ -250,6 +285,7 @@ def test_a_ceiling_that_is_no_positive_number_is_refused_naming_its_key(
     assert (code, capsys.readouterr().err) == (
         1, "orch: orchestrator.verification.timeout is %s - it must be a positive number of"
            " seconds (git config orchestrator.verification.timeout <seconds>)\n" % ceiling)
+    assert not exclude_of(ceiling_unset_after).exists()
 
 
 def test_a_git_config_git_cannot_read_refuses_the_ceiling_read(refusing_repo, capsys):
@@ -257,11 +293,11 @@ def test_a_git_config_git_cannot_read_refuses_the_ceiling_read(refusing_repo, ca
     run reaches the ceiling read: a real broken config fails that read
     first."""
     fake = FakeGit(toplevel=str(refusing_repo), config_read_fails={"global"})
-    fake.seed("main_checkout", answer=str(refusing_repo))
 
-    assert died_on(capsys, fake) == (
+    assert died_on(capsys, refusing_repo, fake) == (
         1, "", "orch: cannot read git config\n")
     assert records(refusing_repo) == []
+    assert not exclude_of(refusing_repo).exists()
 
 
 @pytest.mark.parametrize("stderr, reason", [
@@ -269,18 +305,18 @@ def test_a_git_config_git_cannot_read_refuses_the_ceiling_read(refusing_repo, ca
      'error: open("b.py"): Permission denied'),
     ("", "git gave no reason"),
 ], ids=["git-s-reason", "no-reason"])
-def test_a_working_tree_git_cannot_read_is_refused_leaving_the_records_as_they_were(
+def test_a_working_tree_git_cannot_read_is_refused_leaving_the_records_and_the_exclude_lines(
         repo, capsys, stderr, reason):
     record = bash_record(repo, "true", pid=DEAD_RUNNER, out="old\n", err="", status="0\n")
     before = file_texts(record)
     fake = FakeGit(toplevel=str(repo))
-    fake.seed("main_checkout", answer=str(repo))
     fake.seed("tree_state", answer=GitFailure(128, stderr))
 
-    assert died_on(capsys, fake) == (
+    assert died_on(capsys, repo, fake) == (
         1, "", "orch: could not read the working tree state: %s\n" % reason)
     assert records(repo) == [record.name]
     assert file_texts(record) == before
+    assert exclude_of(repo).read_text() == EXCLUDE_LINES
 
 
 @pytest.mark.parametrize("argv, usage", [
@@ -290,6 +326,7 @@ def test_a_working_tree_git_cannot_read_is_refused_leaving_the_records_as_they_w
 ])
 def test_a_usage_error_exits_1_with_the_usage_line(refusing_repo, capsys, argv, usage):
     assert (verify(refusing_repo, *argv), capsys.readouterr().err) == (1, "orch: %s\n" % usage)
+    assert not exclude_of(refusing_repo).exists()
 
 
 def started(capsys, root, tmp_path, command, at=None, **knobs):
@@ -582,6 +619,7 @@ def test_stop_from_another_directory_stops_the_handed_checkout_s_live_run(
 
 def test_stop_with_no_live_run_is_a_no_op(refusing_repo, capsys):
     assert (verify(refusing_repo, "stop", str(refusing_repo)), records(refusing_repo)) == (0, [])
+    assert not exclude_of(refusing_repo).exists()
 
 
 def signalling_nothing_to(monkeypatch, group):

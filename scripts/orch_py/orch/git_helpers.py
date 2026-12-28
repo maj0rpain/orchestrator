@@ -21,12 +21,13 @@ if TYPE_CHECKING:
 EXCLUDED_DIRS = (ORCH_DIR_NAME + "/", ".scratch/")
 
 
-def git_common_dir_or_die(git) -> str:
+def git_common_dir_or_die(git, code: int = 1) -> str:
     """The clone's common directory, an existing one, as the git adapter
-    <git> reads it; dies when git answers none, or one that is not there."""
+    <git> reads it; dies, exit <code>, when git answers none, or one that is
+    not there."""
     common = git.git_common_dir()
     if common is None or not os.path.isdir(common):
-        die("could not find the clone's git common directory")
+        die("could not find the clone's git common directory", code)
     return common
 
 
@@ -36,22 +37,22 @@ def _exclude_file(common: str) -> str:
     return common + "/info/exclude"
 
 
-def exclude_orch_dirs(git) -> None:
+def exclude_orch_dirs(git, code: int = 1) -> None:
     """Keeps every EXCLUDED_DIRS entry out of git status through the clone's
     shared info/exclude, never a tracked .gitignore, read through the git
-    adapter <git>; dies as exclude_line does."""
-    exclude_line(EXCLUDED_DIRS, git)
+    adapter <git>; dies, exit <code>, as exclude_line does."""
+    exclude_line(EXCLUDED_DIRS, git, code)
 
 
-def exclude_line(lines: Sequence[str], git) -> None:
+def exclude_line(lines: Sequence[str], git, code: int = 1) -> None:
     """Makes each of <lines> a line of the clone's shared info/exclude,
     through the git adapter <git>: appends those exclude_missing finds absent,
     making the file's directory first and ending an unterminated last line
     first, so the first line added is never glued onto the user's pattern.
-    Does nothing when none is missing; dies as git_common_dir_or_die does,
-    before it makes or writes anything, and naming the missing lines and the
-    file when the write fails."""
-    path = _exclude_file(git_common_dir_or_die(git))
+    Does nothing when none is missing; dies, exit <code>, as
+    git_common_dir_or_die does, before it makes or writes anything, and naming
+    the missing lines and the file when the write fails."""
+    path = _exclude_file(git_common_dir_or_die(git, code))
     missing = _exclude_missing_at(lines, path)
     if not missing:
         return
@@ -66,7 +67,7 @@ def exclude_line(lines: Sequence[str], git) -> None:
                     added = b"\n" + added
             f.write(added)
     except OSError:
-        die("cannot add %s to the git exclude file %s" % (list_join(missing), path))
+        die("cannot add %s to the git exclude file %s" % (list_join(missing), path), code)
 
 
 def _exclude_missing_at(lines: Sequence[str], path: Optional[str]) -> List[str]:

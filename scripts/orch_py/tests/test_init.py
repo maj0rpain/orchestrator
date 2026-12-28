@@ -13,10 +13,11 @@ import shutil
 
 import pytest
 
-from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, GH_502, GITHUB_ORIGIN, PINNED_CLOCK, archived,
-                      committed, done_flow, exclude_of, fake, git_repo, hold_flow, labels_doc,
-                      orch_review_pass, outcome, refuse, run_git, side_checkout, snapshot,
-                      state_json, worktree_add, write_labels_doc, wt_dir)
+from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, EXCLUDE_LINES, GH_502, GITHUB_ORIGIN,
+                      PINNED_CLOCK, archived, committed, done_flow, exclude_of, fake, git_repo,
+                      hold_flow, labels_doc, orch_review_pass, outcome, refuse, run_git,
+                      seed_common_dir, side_checkout, snapshot, state_json, worktree_add,
+                      write_labels_doc, wt_dir)
 from orch import init
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -33,9 +34,7 @@ def checkout_git(root, dirty=(), base="main"):
     not there, and <base> its orchestrator.base setting when one is given."""
     git = FakeGit(GITHUB_ORIGIN, toplevel=str(root))
     git.at(str(root)).seed("dirty_paths", answer=list(dirty))
-    common = root / ".git"
-    common.mkdir(exist_ok=True)
-    git.seed("git_common_dir", answer=str(common))
+    seed_common_dir(git, root)
     if base is not None:
         git.seed("config_value", "orchestrator.base", answer=base)
     return git
@@ -110,7 +109,7 @@ def test_init_writes_initial_state_folders_and_git_exclude(
     }
     assert sorted(p.name for p in (root / ".orchestrator").iterdir()) == \
         ["handoff", "review", "state.json"]
-    assert exclude_of(root).read_text() == ".orchestrator/\n.scratch/\n"
+    assert exclude_of(root).read_text() == EXCLUDE_LINES
 
 
 def test_with_no_base_setting_the_seed_records_github_s_default_branch(root, seed, capsys):
@@ -409,13 +408,13 @@ def test_the_plugin_s_directories_are_excluded_once_across_runs_and_review_pass_
     run_git(fresh, "checkout", "-qb", "quick/7-bar")
     assert orch_review_pass(seed, git, "begin", "7") == 0
 
-    assert exclude_of(fresh).read_text() == before + ".orchestrator/\n.scratch/\n"
+    assert exclude_of(fresh).read_text() == before + EXCLUDE_LINES
     assert run_git(fresh, "status", "--porcelain") == ""
 
 
 @pytest.mark.parametrize("before, after", [
     (".scratch/\n", ".scratch/\n.orchestrator/\n"),
-    ("secrets.env", "secrets.env\n.orchestrator/\n.scratch/\n"),
+    ("secrets.env", "secrets.env\n" + EXCLUDE_LINES),
 ], ids=["scratch-kept", "unterminated"])
 def test_an_exclude_file_s_lines_are_kept_and_its_last_line_ended_first(
         fresh, seed, capsys, before, after):
@@ -443,7 +442,7 @@ def test_init_from_another_directory_seeds_and_excludes_in_the_handed_checkout(
     assert outcome(capsys, lambda: init.run(
         ["feat"], context, gh=fake(seed), clock=lambda: PINNED_CLOCK)) == (0, "feat\n", "")
     assert (json.loads(state_json(fresh).read_text())["base"], exclude_of(fresh).read_text()) == (
-        "uat", before + ".orchestrator/\n.scratch/\n")
+        "uat", before + EXCLUDE_LINES)
 
 
 # --- failures ------------------------------------------------------------------

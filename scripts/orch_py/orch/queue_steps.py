@@ -68,7 +68,7 @@ def queue_steps(run: QueueRun, approvals: Approvals) -> None:
     status file is told of the queue before the first one, after each what it left its base
     in, and after the last which PRs conflict with their base (_conflicts_told), so why each
     one waits."""
-    tick_run, readings, queue_status = run.tick.run, run.tick.readings, run.tick.status.queue
+    tick_run, readings, queue_status = run.tick.run, run.tick.readings, run.queue_status
     queues = queue_order(tick_run.ap.git, readings.bases, approvals.queued,
                          lambda pr: fix_goes_first(readings, pr))
     try:
@@ -129,7 +129,7 @@ def _conflicts_with_base(run: QueueRun, tip: str, pr: QueuedPr) -> bool:
         warn("PR #%d: could not tell whether it conflicts with %s: %s - the next tick tries again"
              % (pr.number, pr.base, gh_reason(failed.stderr)))
         return False
-    run.tick.status.queue.conflict_judged(pr.number, found)
+    run.queue_status.conflict_judged(pr.number, found)
     return found
 
 
@@ -139,7 +139,7 @@ def _conflicts_told(run: QueueRun, base: str, queue: Sequence[Placed]) -> None:
     time, or the step ended before. It goes by the commits the clone holds, since nothing
     is fetched for the status file alone, and a PR they do not tell of counts as none,
     with no warning, as no step rests on it."""
-    git, queue_status = run.tick.run.ap.git, run.tick.status.queue
+    git, queue_status = run.tick.run.ap.git, run.queue_status
     tip = base_tip_held(git, base)
     if tip is None:
         return
@@ -239,7 +239,7 @@ def _base_found(run: QueueRun, base: str, queue: List[Placed], listed: Optional[
     (leftover_cleared). None where the step is over for this tick: the open batch is
     another clone's, which is warned of, the branch left over is still there, or a failed
     read or a GitHub pause leaves open whose turn it is. The status file is told which."""
-    tick_run, queue_status = run.tick.run, run.tick.status.queue
+    tick_run, queue_status = run.tick.run, run.queue_status
     work = queue_status.work_on(base)
     batch = None
     if listed is not None:
@@ -294,7 +294,7 @@ def _turn_taken(run: QueueRun, base: str, found: BaseFound, one_at_a_time: bool)
 
     A PR whose sync is going on gets none by 6, 8 or 9."""
     batch, order = found.batch, found.order
-    queue_status = run.tick.status.queue
+    queue_status = run.queue_status
     queued = [placed.pr for placed in order]
     if batch is not None:
         # An `if` of its own, since the call writes: it comments, closes the PR, deletes its branch.
