@@ -24,8 +24,8 @@ from orch.merge_approval import flow_issue_of, returned_text
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL
 from test_autopilot_merge_queue import (FAILED, LOOK, MERGE_COMMIT, NOON, NOT_FETCHED, OLDER,
-                                        OLDEST, QUEUE_PART, RELEASE, TIP, Claimless, Queue,
-                                        SilentGh, assert_sync_was_due, between, fixture_at_tip,
+                                        OLDEST, QUEUE_PART, TIP, Claimless, Queue, SilentGh,
+                                        assert_sync_was_due, between, fixture_at_tip,
                                         merged_with_none_next, released)
 from test_autopilot_status_file import OperationsGh, assert_running_as_on_origin, status
 from test_autopilot_tick import NOW, TickCountingGh, head_of
@@ -435,8 +435,7 @@ def test_no_batch_is_built_until_the_base_has_settled_after_a_merge(t):
     assert LOOK not in t.gh.operations
     assert (t.git.merged, t.git.origin, t.batches()) == ({}, {}, [])
 
-    t.base(RELEASE, MERGE_COMMIT, TIP)
-    t.git.seed("is_ancestor", MERGE_COMMIT, RELEASE, answer=True)
+    released(t)
     between(t, 2)
     [batch] = t.batches()
     assert t.held(batch) == [12, 13]
