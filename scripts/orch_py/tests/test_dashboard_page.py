@@ -102,6 +102,15 @@ def test_work_in_a_state_every_object_has_a_member_for_is_at_work(machine):
     assert "main: at work, 1 min" in page["#merge_queue ul"]["lines"]
 
 
+@pytest.mark.parametrize("state, line", [
+    ("held", "main: held, its CI is failing: a check with no name, 1 min"),
+    ("ci", "main: waiting for CI, its CI is failing: a check with no name, 1 min")])
+def test_a_base_whose_only_failed_check_is_nameless_says_so(machine, state, line):
+    queue_put(machine, "shop", work=[works(state, failing=[""])])
+
+    assert line in page_shown(machine)["#merge_queue ul"]["lines"]
+
+
 def test_an_over_long_blocker_is_text_beside_a_linked_one(machine):
     machine.status("shop", up_next=[
         upcoming(5, reason="blocked", blockers=["#3", "#" + OVER_LONG])])
