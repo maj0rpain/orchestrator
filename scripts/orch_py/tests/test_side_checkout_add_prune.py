@@ -142,8 +142,9 @@ class Clone(SideCheckouts):
 
     def addable(self, name, base="main"):
         """Side checkout <name> can be added: origin's <base> fetched, the
-        worktree added at it and its git folder made as git makes it. Its
-        path, and the path of its marker file, not yet written."""
+        worktree added at it and its git folder made, empty, and named to the
+        git adapter. Its path, and the path of its marker file, not yet
+        written."""
         path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
         gitdir = self.tmp_path / ".git" / "worktrees" / name
         main_git = self.git.at(self.main)
