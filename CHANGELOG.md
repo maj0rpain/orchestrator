@@ -1,5 +1,25 @@
 # Changelog
 
+## 7.15.43
+
+`scripts/autopilot-up.py`'s busy line no longer names an earlier session's phase (#7014). While a live run has no session log of its own yet, as when it waits out a GitHub API rate limit, the line reads `busy: #<n> ?`, where it took the phase of the issue's newest log however old. Which projects count as busy does not change.
+
+Every `orch.sh` command that can be the first to write under `.orchestrator/` in a clone now adds the git exclude lines, `.orchestrator/` and `.scratch/`, before its first write (#7023). `breakdown publish`, `verification run`, `ticket report save`, `review ci` while it waits and `autopilot tick`, its `--queue` form included, wrote there without them, so in a clone where no flow had started the plugin's own files showed as untracked in `git status`. A command refused for a bad argument or input still writes nothing, the exclude file included. Each of these commands now stops, naming the lines and the file, when the exclude file cannot be written: `review ci` with exit 2, as for its other refusals, and the others with exit 1.
+
+The dashboard says "a check with no name" for a failed check of a base branch whose name is empty or only whitespace (#7033). Before, a base whose only failed check was nameless read "CI is failing: " with nothing after the colon. The words show both where a base is held over its failing CI and where the failing CI follows another state, and for the status file of an autopilot on an older plugin version too. Named checks are shown as before, and the status file does not change.
+
+The autopilot watch's comment at its main checkout read now says why it does not call `main_checkout_or_die`: that helper dies at once, while a Ctrl-C can be what failed the read, and the watch then exits 0 silently. A new out-of-scope record, `.out-of-scope/watch-main-checkout-read-helper.md`, holds the declined move and what would reopen it. No behaviour changes.
+
+`BaseCommits.checks`, which answers the checks of a base branch's newest commits, now refuses a SHA that is not one of them with a `ValueError` naming it, before any read from GitHub (#7054). It answered an empty list, the same as for a commit without checks, so a wrong SHA would have passed for "no checks". No caller passes such a SHA, so what the watcher and `review base-ci` do is unchanged.
+
+The loop in which `orch.sh verification run` waits for its run tests all four of its exits at one level (#7060). The check that the run died sat one level deeper than the others, inside the test for whether a liveness check is due; that condition now has a name. When liveness is read, the order of the exits, every message and every exit code stay the same.
+
+The listing of the records the watcher keeps of its clone answers the names as a record takes them, where it gave the percent-encoded names of the files (#7104). A listed name can now be handed straight back to a record of the same folder: the record of the base branch `release/1` is listed as `release/1`, not `release%2F1`, whose removal left the real file in place. The names of the files on disk do not change, and no present caller was affected.
+
+Two statements, in the 7.15.25 and 7.15.27 release notes, were wrong and are corrected in place (#7127). The 7.15.25 note on #7002 said that the docs linter gives one answer for a file it could not read, whichever rule needed the file. Its rules share that answer, but a few keep their own: the side checkout rule, for one, reads a missing or unreadable `GLOSSARY.md` as one with no entries, and the CHANGELOG rule's line for a missing `CHANGELOG.md` also names the entry it lacks. The 7.15.27 note on #6988 said that the autopilot container's check of `REPO` relies on the parser of clone URLs instead of a guard of its own. That holds for a clone URL only. A `REPO` that is no clone URL is judged by the check's own pattern, which that release tightened to the characters a GitHub name can hold, so `github.com/o/r?access_token=XYZ` or `o/r+x`, accepted before, is refused before the clone. A refused `REPO` that holds a `?` or a `#` is never printed. No behaviour changes.
+
+In finding triage, `orch.sh finding-triage apply` names its label lists for what they hold and relabels the finding in one place, where each outcome had a relabel call of its own (#7128). Two of its tests take an outcome's arguments from the shared helper, and one now also proves that a `wontfix` whose relabel fails leaves the finding open. What the command prints, writes and exits with does not change.
+
 ## 7.15.42
 
 The listing of a spec's sub-issues and the listing of an issue's blockers ask GitHub for 100 rows per page, where they took its default of 30 (#6994). A breakdown of 31 to 100 tickets is now read in one request instead of two to four, and 31 to 50 blockers in one instead of two, so ticket commands and open-tickets checks are faster and spend less of the GitHub rate limit. Both listings still read every page, and what they answer does not change.
