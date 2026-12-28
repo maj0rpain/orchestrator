@@ -91,6 +91,7 @@ from typing import (Any, BinaryIO, Collection, Dict, List, Mapping, NamedTuple, 
                     Tuple)
 
 from orch.autopilot_session import iso_epoch
+from orch.common import json_int
 from orch.dashboard_logs import (LogFile, LogReader, Step, Usage, log_files,
                                  own_path_check)
 from orch.dashboard_times import DoneFlow, flows_done, running_times, typical_times
@@ -220,7 +221,7 @@ def _status_read(volume: str, now: float) -> Status:
     """What the status file of the clone at <volume> tells at <now>."""
     try:
         with _own_open(volume, status_path(volume)) as f:
-            status = json.loads(f.read().decode("utf-8", "replace"))
+            status = json.loads(f.read().decode("utf-8", "replace"), parse_int=json_int)
     except (FileNotFoundError, NotADirectoryError):
         return Status(NEEDS_UPDATE)
     except (OSError, ValueError, RecursionError):

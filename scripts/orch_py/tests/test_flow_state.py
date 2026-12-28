@@ -45,6 +45,17 @@ def test_a_state_file_nested_too_deep_is_a_failed_read(tmp_path):
     assert flow_state_get_many(str(state), ["slug"]) is None
 
 
+def test_a_number_of_5000_digits_reads_as_its_digits_before_and_after_a_write(tmp_path):
+    state = tmp_path / "state.json"
+    # Written as text: json.dumps refuses so long an integer.
+    state.write_text('{"phase":"plan","budget":%s}' % ("9" * 5000))
+
+    assert flow_state_get_many(str(state), ["budget"]) == {"budget": "9" * 5000}
+    assert phase_write_try(str(state), "review") is True
+    assert flow_state_get_many(str(state), ["phase", "budget"]) == {
+        "phase": "review", "budget": "9" * 5000}
+
+
 def test_a_missing_state_file_is_a_failed_read(tmp_path):
     assert flow_state_get_many(str(tmp_path / "state.json"), ["slug"]) is None
 

@@ -160,6 +160,17 @@ def test_a_broken_status_file_affects_only_its_own_entry(machine, content):
     assert [item["issue"] for item in data["running"]] == [7]
 
 
+def test_a_status_file_with_a_number_of_5000_digits_still_tells_the_rest(machine):
+    path = machine.status("shop", running=[running(7)])
+    # Written as text: json.dumps refuses so long an integer.
+    path.write_text(path.read_text().replace('"cap": 2', '"cap": ' + "9" * 5000))
+
+    data = machine.data()
+
+    assert ([repo["state"] for repo in data["repos"]],
+            [item["issue"] for item in data["running"]]) == (["reporting"], [7])
+
+
 def running(n, **changes):
     """An item of the running part: issue #n, whose session of this clone
     runs."""

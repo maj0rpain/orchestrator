@@ -16,7 +16,7 @@ from typing import Any, Callable, Generic, List, Optional, TypeVar
 from urllib.parse import quote
 
 from orch.autopilot_session import autopilot_dir
-from orch.common import file_write_atomic, read_text, rm_f_or_raise, warn
+from orch.common import file_write_atomic, json_int, read_text, rm_f_or_raise, warn
 
 # What the decoder of a JSON record makes of the value it holds.
 T = TypeVar("T")
@@ -111,9 +111,10 @@ class EpochRecord(CloneRecord):
 
 
 class JsonRecord(CloneRecord, Generic[T]):
-    """A record that holds one JSON value on one line, which <decode> turns into what
-    its module takes it for. A value that is not one, <decode> refuses with a
-    ValueError, TypeError, AttributeError or LookupError."""
+    """A record that holds one JSON value on one line, its integers read as json_int
+    reads them, which <decode> turns into what its module takes it for. A value that is
+    not one, <decode> refuses with a ValueError, TypeError, AttributeError or
+    LookupError."""
 
     def __init__(self, main: str, words: str, name: str, decode: Callable[[Any], T],
                  folder: str = "") -> None:
@@ -123,7 +124,7 @@ class JsonRecord(CloneRecord, Generic[T]):
     def read(self) -> Optional[T]:
         """What the record holds; None, silently, where it holds nothing."""
         try:
-            return self.decode(json.loads(self.text()))
+            return self.decode(json.loads(self.text(), parse_int=json_int))
         except (ValueError, RecursionError, TypeError, AttributeError, LookupError):
             # A text nested too deep is a RecursionError.
             return None

@@ -177,6 +177,12 @@ def test_an_entry_whose_run_has_5000_digits_is_skipped_and_the_others_hold(t, ca
     assert capsys.readouterr().err == ""
 
 
+def test_an_entry_whose_epoch_has_5000_digits_costs_its_own_run_alone(t):
+    # Written as text: json.dumps refuses so long an integer.
+    t.put("base-reruns", '{"42": %d, "43": %s}' % (AT - 60, "9" * 5000))
+    assert t.accepted() == {42: AT - 60}
+
+
 def test_a_record_that_cannot_be_written_is_warned_of_and_left_as_it_was(
         t, monkeypatch, capsys):
     t.on_record(("43", AT - 60))
