@@ -140,7 +140,7 @@ def leftover_cleared(run: QueueRun, base: str, branch: RefCommit) -> bool:
         warn("the merge queue of %s waits: origin has the branch %s with no batch PR open for it,"
              " and its commit is not yet %s old"
              % (base, branch_name_batch(base), LEFTOVER_AGE_WORDS))
-        run.tick.status.queue.work_on(base).branch_left_over()
+        run.work_on(base).branch_left_over()
         return False
     return _branch_delete(run, base, branch.commit)
 
@@ -156,7 +156,7 @@ def _branch_delete(run: QueueRun, base: str, commit: str) -> bool:
         return True
     warn("could not delete the batch branch %s: %s - a later tick tries again"
          % (branch, git_push_reason(failure.stderr)))
-    run.tick.status.queue.work_on(base).branch_left_over()
+    run.work_on(base).branch_left_over()
     return False
 
 
@@ -233,7 +233,7 @@ def batch_build_ends_step(run: QueueRun, base: str, prs: Sequence[QueuedPr],
     except GhFailed as failed:
         warn("could not build a merge batch of %s: %s - the next tick tries again"
              % (base, gh_reason(failed.stderr)))
-        run.tick.status.queue.work_on(base).not_judged()
+        run.work_on(base).not_judged()
         return True
     if len(batch.taken) < BATCH_MIN:
         return False
@@ -262,12 +262,12 @@ def _batch_open_ends_step(run: QueueRun, base: str, commit: str, taken: List[Que
         if git_push_ref_held(reason):
             warn("the merge queue of %s waits: origin already has the branch %s, with no batch PR"
                  " found open for it" % (base, branch))
-            run.tick.status.queue.work_on(base).branch_left_over()
+            run.work_on(base).branch_left_over()
             return True
         unpushed = "could not push the merge batch of %s: %s" % (base, reason)
         if git_push_unanswered(failure.stderr):
             warn(unpushed + " - the next tick finds whether the branch is there")
-            run.tick.status.queue.work_on(base).not_judged()
+            run.work_on(base).not_judged()
             return True
         _unopened(run, base, unpushed)
         return False
@@ -279,14 +279,14 @@ def _batch_open_ends_step(run: QueueRun, base: str, commit: str, taken: List[Que
             base, branch, gh_reason(failed.stderr))
         if not pr_create_refused(failed):
             warn(unopened + " - the next tick finds whether there is one")
-            run.tick.status.queue.work_on(base).branch_left_over()
+            run.work_on(base).branch_left_over()
             return True
         _unopened(run, base, unopened)
         return not _branch_delete(run, base, commit)
     stdout_write("PR #%d: opened to test and merge %d approved PRs into %s together: %s\n"
                  % (number, len(taken), base, ", ".join("#%d" % pr.number for pr in taken)))
-    run.tick.status.queue.batch_built(base, number, taken, left_out)
-    run.tick.status.queue.work_on(base).batch_in(WorkState.CI)
+    run.queue_status.batch_built(base, number, taken, left_out)
+    run.work_on(base).batch_in(WorkState.CI)
     run.left.waited[base] = WaitedPr(number, commit, batch=True)
     return True
 
@@ -366,7 +366,7 @@ def all_ready(run: QueueRun, base: str, held: Sequence[BatchedPr],
     it is in the queue. The status file is told which."""
     free = _free_by_head(queued)
     ready = [free[pr.number, pr.head] for pr in held if (pr.number, pr.head) in free]
-    work = run.tick.status.queue.work_on(base)
+    work = run.work_on(base)
     if any(pr_in_session(run, pr) for pr in ready):
         work.prs_in(WorkState.SESSION, held, batch_pr)
         return []
@@ -391,11 +391,11 @@ def batch_upkeep_ends_step(run: QueueRun, batch: OpenBatch,
     except GhFailed as failed:
         warn("PR #%d: could not read whether this merge batch still holds: %s - the merge queue"
              " of %s waits for the next tick" % (pr.number, gh_reason(failed.stderr), pr.base))
-        run.tick.status.queue.work_on(pr.base).not_judged()
+        run.work_on(pr.base).not_judged()
         return True
     if landed:
         warn(LANDED % (pr.base, pr.number))
-        run.tick.status.queue.work_on(pr.base).batch_in(WorkState.MERGING)
+        run.work_on(pr.base).batch_in(WorkState.MERGING)
         return True
     if batch.given_up:
         _batch_close(run, pr)
@@ -414,7 +414,7 @@ def _give_up(run: QueueRun, batch: BatchPr, why: str) -> None:
     except GhFailed as failed:
         warn("PR #%d: could not say why this merge batch is given up: %s - the next tick judges it"
              " again" % (batch.number, gh_reason(failed.stderr)))
-        run.tick.status.queue.work_on(batch.base).batch_in(WorkState.GIVING_UP)
+        run.work_on(batch.base).batch_in(WorkState.GIVING_UP)
         return
     stdout_write("PR #%d: gave this merge batch up: %s\n" % (batch.number, why))
     _batch_close(run, batch)
@@ -438,9 +438,9 @@ def _batch_close(run: QueueRun, batch: BatchPr) -> None:
     except GhFailed as failed:
         warn("PR #%d: could not close this merge batch: %s - the next tick tries again"
              % (batch.number, gh_reason(failed.stderr)))
-        run.tick.status.queue.work_on(batch.base).batch_in(WorkState.GIVING_UP)
+        run.work_on(batch.base).batch_in(WorkState.GIVING_UP)
         return
-    run.tick.status.queue.batch_gone(batch.base)
+    run.queue_status.batch_gone(batch.base)
     _branch_delete(run, batch.base, batch.head)
 
 
@@ -472,7 +472,7 @@ def _checks_awaited(run: QueueRun, batch: BatchPr) -> None:
     main, now = run.tick.run.main, int(run.tick.run.ap.clock())
     rerun = any(wait_since(main, batch.number, batch.head, on, now) is not None
                 for on in (ON_RERUN, ON_RERUN_UNANSWERED))
-    run.tick.status.queue.work_on(batch.base).batch_in(WorkState.RERUN if rerun else WorkState.CI)
+    run.work_on(batch.base).batch_in(WorkState.RERUN if rerun else WorkState.CI)
 
 
 def batch_turn(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> None:
@@ -491,7 +491,7 @@ def batch_turn(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> N
     except GhFailed as failed:
         turn_unjudged(run, pr, failed)
         return
-    work = run.tick.status.queue.work_on(pr.base)
+    work = run.work_on(pr.base)
     if turn.move is Move.MERGE or turn.landed:
         work.batch_in(WorkState.MERGING)
     if turn.move is Move.MERGE:
@@ -553,9 +553,9 @@ def _batch_failed(run: QueueRun, batch: OpenBatch, turn: Turn) -> None:
         _split(run, batch, turn.why + ", also after a rerun of its failed jobs")
         return
     now = int(run.tick.run.ap.clock())
-    reruns = rerun_stages(failed, unfinished, accepted_reruns(run.tick.run.main, now), now,
-                          run.grace)
-    stages = set(reruns.values())
+    stage_of_run = rerun_stages(failed, unfinished, accepted_reruns(run.tick.run.main, now), now,
+                                run.grace)
+    stages = set(stage_of_run.values())
     if not stages:
         hopeless = True
     elif RerunStage.RUN_UNFINISHED in stages:
@@ -564,7 +564,7 @@ def _batch_failed(run: QueueRun, batch: OpenBatch, turn: Turn) -> None:
         hopeless = False
     else:
         # Every run is due or was not shown in time, and all of them are asked for.
-        refused = not _reruns_ask(run, batch.pr, list(reruns))
+        refused = not _reruns_ask(run, batch.pr, list(stage_of_run))
         if refused and RerunStage.NOT_SHOWN_IN_TIME in stages:
             # The rerun accepted before may be why GitHub refuses this one: its run is in
             # progress.
@@ -599,7 +599,7 @@ def _reruns_ask(run: QueueRun, batch: BatchPr, failed_runs: Sequence[int]) -> bo
         wait_start(main, batch.number, batch.head, ON_RERUN_UNANSWERED, now)
     if not reruns.accepted and not reruns.unanswered:
         return False
-    run.tick.status.queue.work_on(batch.base).batch_in(WorkState.RERUN)
+    run.work_on(batch.base).batch_in(WorkState.RERUN)
     return True
 
 

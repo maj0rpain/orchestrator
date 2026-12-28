@@ -101,7 +101,7 @@ from orch.dashboard_times import DoneFlow, flows_done, running_times, typical_ti
 from orch.dashboard_versions import Changelog, Release
 from orch.history import UNKNOWN, HistoryLine, history_lines, history_path
 from orch.queue_status import MERGE_QUEUE, Item, Part, recent_merges
-from orch.repo import PRINTABLE_NAME_PATTERN, repo_host
+from orch.repo import REPO_NAME_PATTERN, repo_host
 from orch.status_file import (FORMAT, NEEDS_HUMAN, PARTS, PAUSES, RUNNING, UP_NEXT, parts_of,
                               status_path)
 
@@ -124,7 +124,7 @@ TYPICAL_SECONDS = 30 * 24 * 60 * 60
 
 # An issue as orch.blockers' reference names it: #<n>, or <owner>/<name>#<n>.
 # Nine digits at most: a longer number is no issue's, and int may refuse it.
-REFERENCE = re.compile("(?P<repo>%s)?#(?P<number>[0-9]{1,9})" % PRINTABLE_NAME_PATTERN)
+REFERENCE = re.compile("(?P<repo>%s)?#(?P<number>[0-9]{1,9})" % REPO_NAME_PATTERN)
 
 
 class Status(NamedTuple):
@@ -177,7 +177,7 @@ def _age(value: object, now: float) -> Optional[int]:
 def _repo_url(repo: Optional[str]) -> Optional[str]:
     """The web address of <repo>, [HOST/]OWNER/REPO; None where it is no such
     name."""
-    if repo is None or not re.fullmatch(PRINTABLE_NAME_PATTERN, repo):
+    if repo is None or not re.fullmatch(REPO_NAME_PATTERN, repo):
         return None
     return "https://" + (repo if repo_host(repo) else "github.com/" + repo)
 

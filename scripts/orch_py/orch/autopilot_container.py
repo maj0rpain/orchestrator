@@ -77,7 +77,7 @@ from orch.autopilot import AUTOPILOT_SETTING_NAMES, SETTING_PREFIX, setting_vari
 from orch.gh import GhFailed, Unparsed, adapter
 from orch.git import Git, GitFailure, git_failed, git_reason
 from orch.parallel import PARALLEL_KEY
-from orch.repo import SEGMENT_PATTERN, repo_from_url, same_repo
+from orch.repo import REPO_NAME_PATTERN, repo_from_url, same_repo
 
 # The clone's directory when ORCH_CLONE_DIR is unset: the repo volume's mount
 # target.
@@ -96,9 +96,6 @@ PERMISSION_MODE_DEFAULT = "bypassPermissions"
 # outside orchestrator.autopilot.*.
 PARALLEL_VARIABLE = "ORCH_PARALLEL"
 
-# The names REPO may be: owner/name or host/owner/name, each segment one a
-# GitHub name can hold.
-REPO_NAME_PATTERN = "%s(/%s){1,2}" % (SEGMENT_PATTERN, SEGMENT_PATTERN)
 # The characters that mark a refused REPO as a URL, which may carry a
 # credential: a scheme's or port's `:`, a userinfo's `@`, a query's `?` and a
 # fragment's `#`.
