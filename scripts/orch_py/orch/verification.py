@@ -641,10 +641,11 @@ class Verification:
                 die(ENDED)
             now = time.monotonic()
             left = self.left()
-            if now >= check_due or left <= 0:
-                if self.died(record):
-                    record.remove()
-                    die(ENDED)
+            due = left <= 0 or now >= check_due
+            if due and self.died(record):
+                record.remove()
+                die(ENDED)
+            if due:
                 check_due = now + LIVENESS_TURN
             if left <= 0:
                 return still_running(self.block_text)
