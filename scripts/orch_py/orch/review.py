@@ -155,11 +155,12 @@ _ARITHMETIC_INTEGER = re.compile(r"[ \t\n]*([+-]?)([0-9]+)[ \t\n]*")
 
 def _iteration_as_arithmetic_reads(prior: str) -> int:
     """The recorded iteration <prior> read as an arithmetic integer: one of
-    only whitespace as 0, a zero-led number as octal, any other
-    number as decimal. A zero-led number that is no octal one dies as bash's
-    arithmetic did, exit 1; anything else dies as no iteration number, exit
-    1 where bash's arithmetic died on it too (a word on an unbound
-    variable)."""
+    only whitespace as 0, a zero-led plain number as octal, any other plain
+    number as decimal, a sign before either apart. A zero-led plain number
+    that is no octal one dies as bash's arithmetic did, exit 1; anything
+    else, a number of too many digits for a plain one among it, dies as no
+    iteration number, exit 1 where bash's arithmetic died on it too (a word
+    on an unbound variable)."""
     if not prior.strip(" \t\n"):
         return 0
     match = _ARITHMETIC_INTEGER.fullmatch(prior)

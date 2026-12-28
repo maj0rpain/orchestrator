@@ -14,7 +14,7 @@ import re
 import stat
 
 from orch.agent import AGENT_ROLES, agent_role_of
-from orch.common import lines_of, read_raw
+from orch.common import json_int, lines_of, read_raw
 from orch.host import JUNIE
 
 TYPE_CHECKING = False
@@ -150,8 +150,9 @@ def _field(line: str, word: str) -> str:
 
 def _parse_json_stream(text: str) -> List[Any]:
     """Parses a stream of zero or more whitespace-separated JSON values (as
-    `jq -s` reads JSONL or multi-line JSON objects)."""
-    decoder = json.JSONDecoder()
+    `jq -s` reads JSONL or multi-line JSON objects), their integers as
+    json_int reads them."""
+    decoder = json.JSONDecoder(parse_int=json_int)
     values: List[Any] = []
     pos = 0
     length = len(text)
