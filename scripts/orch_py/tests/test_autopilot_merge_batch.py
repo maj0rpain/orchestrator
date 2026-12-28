@@ -457,9 +457,11 @@ def assert_told_as_settling(t):
 
 
 def test_no_pr_has_its_turn_alone_until_the_base_has_settled_where_too_few_can_be_combined(t):
-    two_free_as_main_settles(t)
-    t.seed.checks(14, "all", "failing")
+    merged_with_none_next(t)
     t.approved(7, 12, tip=MERGE_COMMIT)
+    t.behind(9, 14)
+    t.seed.checks(14, "all", "failing")
+    t.after(1)
 
     assert t.tick(gh_class=Claimless) == 0
     assert t.merged(12, 14) == [False, False]

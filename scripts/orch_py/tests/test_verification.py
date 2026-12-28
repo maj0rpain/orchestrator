@@ -989,7 +989,8 @@ def test_an_overrun_run_with_an_impossible_pid_is_delivered_as_1_with_the_ceilin
 @pytest.mark.parametrize("status, exit_code", [
     ("255", 255), ("256", 1), ("9" * 5000, 1), ("soon", 1),
 ], ids=["largest", "one-above", "5000-digits", "word"])
-def test_a_status_no_process_can_have_is_delivered_as_1(repo, capsys, status, exit_code):
+def test_a_recorded_status_is_delivered_as_it_is_up_to_255_and_as_1_otherwise(
+        repo, capsys, status, exit_code):
     bash_record(repo, "true", pid=DEAD_RUNNER, out="done\n", err="", status=status + "\n")
 
     code = verify(repo, "run", "true")
