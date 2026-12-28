@@ -543,24 +543,25 @@ def start_verb(ap: Autopilot, issue: str, plan_file: str) -> int:
     return 0
 
 
-def verdict(gh, triage, n: int, row: Optional[CandidateRow],
-            named: Optional[Tuple[str, List[str]]]) -> str:
-    """The quick autopilot's verdict on issue #n, bash autopilot_verdict:
-    `eligible <none|move|override>` or `skip <reason>`, the first exclusion
-    in the fixed order (missing, closed, untrusted, phase, wontfix,
-    needs-info, ticket, untriaged-finding). A listed <row> carries every
-    field the verdict reads, so it reads nothing. With no row the issue was
-    named, and <named> is its state and labels as already read, None where
-    GitHub holds no issue of that number, which is `missing`; its authorship,
-    then its parent, are read on their own, each only once the exclusions
-    before it let the issue through. <triage> names the repo's triage labels.
-    Writes nothing; dies on a failed read."""
-    if row is not None:
-        return verdict_from(triage, row.state, row.labels,
-                            lambda: authorship_check(row.authorship), lambda: row.parent)
-    if named is None:
+def listed_verdict(triage, row: CandidateRow) -> str:
+    """The quick autopilot's verdict on the issue of the listed <row>:
+    verdict_from's answer. The row carries every field that needs, so nothing
+    is read from GitHub. <triage> names the repo's triage labels."""
+    return verdict_from(triage, row.state, row.labels,
+                        lambda: authorship_check(row.authorship), lambda: row.parent)
+
+
+def named_verdict(gh, triage, n: int, state_labels: Optional[Tuple[str, List[str]]]) -> str:
+    """The quick autopilot's verdict on issue #n, named by the caller: `skip
+    missing`, or else verdict_from's answer. <state_labels> is its state and
+    labels as already read, None where GitHub holds no issue of that number,
+    which is `missing`. Its authorship, then its parent, are read on their
+    own, each only once the exclusions before it let the issue through.
+    <triage> names the repo's triage labels. Writes nothing; dies on a failed
+    read."""
+    if state_labels is None:
         return "skip missing"
-    state, labels = named
+    state, labels = state_labels
     return verdict_from(triage, state, labels, lambda: trust_read(gh, n),
                         lambda: gh_or_die("read issue #%d's parent" % n, gh.issue_parent, n))
 
@@ -635,7 +636,10 @@ def candidates_verb(ap: Autopilot, mode: str, limit: int, issues: List[int]) -> 
         if mode == "limit" and eligible >= limit:
             break
         row = rows.get(n)
-        answer = verdict(gh, triage, n, row, answered.get(n))
+        if row is not None:
+            answer = listed_verdict(triage, row)
+        else:
+            answer = named_verdict(gh, triage, n, answered.get(n))
         ending = ""
         if answer.startswith("eligible"):
             eligible += 1
