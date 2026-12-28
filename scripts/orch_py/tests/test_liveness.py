@@ -136,6 +136,25 @@ def test_a_run_record_of_another_start_time_or_malformed_empty_or_bare_pid_is_no
     assert liveness.run_alive(main, "17", ENV) is False
 
 
+@pytest.mark.parametrize("pid, names_a_pid", [
+    ("2147483647", True),
+    ("2147483648", False),
+    ("9" * 5000, False),
+], ids=["largest-pid", "one-above", "5000-digits"])
+def test_a_record_names_a_pid_only_up_to_the_largest_process_id(main, tmp_path, pid, names_a_pid):
+    # A start time recorded for every pid, so only the pid decides. No file name
+    # can hold 5000 digits, so that pid gets no stat.
+    env = unreadable_proc(tmp_path)
+    if len(pid) < 5000:
+        file_write(os.path.join(env["ORCH_PROC_DIR"], pid, "stat"),
+                   "%s (session) S%s 77\n" % (pid, " 0" * 18))
+    record = "%s 77\n" % pid
+    file_write(run_file(main, "20.pid"), record)
+
+    assert liveness.record_pid(record) == (int(pid) if names_a_pid else None)
+    assert liveness.run_alive(main, "20", env) is names_a_pid
+
+
 def test_a_run_record_naming_a_gone_process_is_no_live_run(main):
     liveness.run_begin(main, "18", os.getpid(), ENV)
     file_write(run_file(main, "18.pid"), read(run_file(main, "18.pid")).replace(

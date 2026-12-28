@@ -18,10 +18,11 @@ Clone record module (orch/clone_record.py) named base-reruns: an object from run
 the epoch seconds GitHub accepted its rerun at. A run id is unique in a repo, so one
 record serves every base branch and every merge batch: despite its name, which stays so
 that an update of the plugin loses no rerun in flight, the file holds a batch's runs
-too. Only the clone's one watcher writes it, so it takes no lock. An entry that is no
-run and epoch, or whose epoch does not hold, costs its own run alone: that run is
-judged by what GitHub shows alone, as every run is while the record holds nothing, and
-the next accepted rerun writes the record without the entry.
+too. Only the clone's one watcher writes it, so it takes no lock. A run id is read by
+the shared positive-number test (is_positive_int in orch/common.py), which holds the
+digit limit. An entry that is no run and epoch, or whose epoch does not hold, costs its
+own run alone: that run is judged by what GitHub shows alone, as every run is while the
+record holds nothing, and the next accepted rerun writes the record without the entry.
 """
 from __future__ import annotations
 
@@ -37,9 +38,6 @@ from orch.tick_step import TickRun, github_paused
 
 # How long an accepted rerun is kept on record, in seconds.
 KEPT_FOR = 24 * 3600
-# The most digits of an Actions run, as many as a 64-bit number has: a longer number is no
-# run, and int may refuse it.
-RUN_DIGITS = 20
 
 
 # --- the stage of a rerun -------------------------------------------------------
@@ -153,17 +151,11 @@ def failed_jobs_rerun(tick_run: TickRun, fails: str, runs: Sequence[int]) -> Rer
 # --- the record of the accepted reruns ------------------------------------------
 
 
-def _is_run(text: str) -> bool:
-    """Whether <text>, an entry's key, spells an Actions run: a number above zero."""
-    # The length first: is_positive_int hands the text to int.
-    return len(text) <= RUN_DIGITS and is_positive_int(text)
-
-
 def _reruns_in(kept: Any) -> Dict[int, int]:
     """The epoch of each Actions run that the JSON value <kept> gives, an entry that is
     no run and epoch left out. Raises AttributeError where <kept> is no object."""
     return {int(run): since for run, since in kept.items()
-            if _is_run(run) and type(since) is int}
+            if is_positive_int(run) and type(since) is int}
 
 
 def _reruns_record(main: str) -> JsonRecord[Dict[int, int]]:

@@ -14,8 +14,8 @@ autopilot.py's `tick` does the rest from the records kept (landings_tend). Each
 comment is a marked comment naming the batch PR, looked for before it is posted, so
 none is posted twice. A lost record costs what is still owed, and the PRs of a merge
 that got no answer in the status file's list of merges. So an unreadable one is
-warned of as it is dropped, and one dated in the future is kept, since dropping it
-would lose what is still owed.
+warned of as it is dropped, one dated at no moment from 1 to LAST_EPOCH among them, and
+one dated later than now is kept, since dropping it would lose what is still owed.
 
 The record also names the issue and title of each PR and the time of the merge, from
 which landing_pay tells the tick's QueueStatus (orch/queue_status.py) of the PRs merged,
@@ -28,6 +28,7 @@ from functools import partial
 from typing import Any, Callable, List, NamedTuple, Sequence
 
 from orch import comments
+from orch.autopilot_session import LAST_EPOCH
 from orch.base_ci import base_holds
 from orch.batch_pr import BatchPr
 from orch.clone_record import JsonRecord, record_names
@@ -84,7 +85,8 @@ def _landing_in(batch: int, kept: Any) -> Landing:
     numbers = [landing.at, *landing.untold, *landing.unlooked,
                *(number for pr in prs for number in (pr.issue, pr.number))]
     if not (all(isinstance(text, str) for text in texts)
-            and all(type(number) is int for number in numbers)):
+            and all(type(number) is int for number in numbers)
+            and 1 <= landing.at <= LAST_EPOCH):
         raise ValueError("no landing: %r" % (kept,))
     return landing
 

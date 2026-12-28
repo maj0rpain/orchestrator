@@ -236,6 +236,20 @@ def test_an_unreadable_record_is_warned_of_and_dropped(t, capsys):
     assert t.kept("batch-landing") == []
 
 
+def test_a_record_dated_at_no_possible_time_is_warned_of_and_dropped(t, capsys):
+    batch = ready(t, capsys)
+    assert t.tick(gh_class=unanswered(t, merges=True)) == 0
+    record = json.loads(t.text("batch-landing/%d" % batch))
+    t.put("batch-landing/%d" % batch, json.dumps({**record, "at": int("9" * 20)}))
+    capsys.readouterr()
+
+    assert t.tick() == 0
+    assert capsys.readouterr().err == (
+        "orch: could not read the landing record %s: what was owed to the PRs of the batch PR #%d"
+        " is given up\n" % (t.path("batch-landing/%d" % batch), batch))
+    assert t.kept("batch-landing") == []
+
+
 def test_a_record_that_cannot_be_written_is_warned_of_and_the_batch_merged_and_told(
         t, capsys, monkeypatch):
     batch = ready(t, capsys)
