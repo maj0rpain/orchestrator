@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.15.47
+
+`orch.sh finding-triage bundle` and `orch.sh autopilot candidates <n>...` read the state and labels of every issue named in one request for each 100 issues, where each issue took a `gh` process and a request of its own (#7130), so both are faster and spend less of the GitHub rate limit the more issues are named. A failed read now names the whole set instead of one issue: `gh could not read the state and labels of the members: <reason> - no member was touched`, and `gh could not read the state and labels of the named issues: <reason>`. `bundle` refuses a member that is no issue of the repo, a PR's number included, with `#<m> is not an issue of this repo - no member was touched`, and refuses a member named twice before it reads any member. `candidates` prints `skip missing` for a PR's number, as it does for a number GitHub holds nothing for.
+
+Three pieces of the plugin's test code that were written out more than once are each stated once (#7135). One parametrized test holds the 13 values `orch.sh state set` refuses, a row per case; one shared helper, `exclude_of`, holds the path of a repository's git exclude file; and one, `flag_answering_git`, plants the git that answers a flag with fixed lines. Every case still runs and asserts what it did. The change is test-only: nothing the plugin does changes.
+
 ## 7.15.46
 
 Eight docstrings, a comment and a CONTRIBUTING entry say again what the code does (#7129). It bundles #7018, #7025, #7034, #7035, #7041, #7044, #7052 and #7074. The phase noun's docstring claims no exact count of departures from bash, and the review noun's lists the failed check with no name. Those of `Round.landed`, `BoundCheckout.git_dir`, `issue_api_id` and the tests' `post_checkout` helper cover the warning, the None answers, the callers and the hook's exit they left out or misstated. The comment on `CHECK_NAMING_VERDICTS`, and `Verdict.lines` beside it, allow for a base branch's verdict, which names the commit first. The signal-safe wait's docstring and its CONTRIBUTING entry name the autopilot watch's read of the main checkout. Only docstrings, a comment and a CONTRIBUTING entry change: nothing `orch.sh` does or prints changes.
