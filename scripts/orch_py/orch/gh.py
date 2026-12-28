@@ -3511,11 +3511,12 @@ class Gh:
             self._issue_graphql(n, ISSUE_BLOCKERS_QUERY, ISSUE_BLOCKERS_JQ), issue_blocker)
 
     def issue_api_id(self, n: int) -> str:
-        """The issue's REST id, which the sub-issue and dependency writes name
-        the other issue by - a caller that must have no read fail between its
-        writes calls this, or issue_state_keeping_id, for each first. It never
-        changes, so a successful read is kept and #n is read once; a failed
-        read keeps nothing and is asked again."""
+        """The issue's REST id, which the adapter's own sub-issue and blocker
+        writes name the other issue by: the id read they make when no id is
+        kept. A caller that must have no read fail between its writes calls
+        issue_state_keeping_id for each issue first. The id never changes, so
+        a successful read is kept and #n is read once; a failed read keeps
+        nothing and is asked again."""
         if n not in self._api_ids:
             answer = self._gh(["api", "repos/{owner}/{repo}/issues/%d" % n, "--jq", ".id"])
             self._api_ids[n] = answer.rstrip("\n")

@@ -32,9 +32,11 @@ handed the directory or a path under it. orch.sh hands every
 bash. Among its departures from bash:
 `review retire <n>` and `review ci <pr>` read their
 number in canonical form (canonical_number), so the messages and paths naming
-it give it without leading zeros, where bash kept them as written; and a
-failed `git status`, met when `review resume` looks for work to discard, is
-worded as git_reason's docstring (orch/git.py) states.
+it give it without leading zeros, where bash kept them as written;
+`review ready` refuses, and `review ci` prints `failing`, over a failed check
+with no name, said in words, where bash passed over it; and a failed
+`git status`, met when `review resume` looks for work to discard, is worded as
+git_reason's docstring (orch/git.py) states.
 
 The verbs `begin`, `path`, `terminal`, `resume` and `retire` read the
 review-record module (orch/review_record.py): the review loop's
