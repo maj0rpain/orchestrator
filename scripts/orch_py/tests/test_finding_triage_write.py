@@ -3,7 +3,7 @@ tmp_path store: each checked by its stdout, its exit code, its `orch:`
 message and the GitHub state the store holds afterwards. Call order is
 checked only where it is the contract: no write before a usage error or a
 member check, no comment read before apply's issue checks, no comment
-re-posted, no close after a failed comment."""
+re-posted, no close after a failed comment or relabel."""
 from __future__ import annotations
 
 import functools
