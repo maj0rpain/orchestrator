@@ -1717,8 +1717,10 @@ def test_the_review_loop_s_terminal_state_and_budget_at_review(
     assert run.code == code
 
 
-def test_an_empty_or_uncountable_budget_reads_as_the_default_of_five(capsys, seed, tmp_path):
-    flow(tmp_path, phase="review", iteration=2, budget="abc")
+@pytest.mark.parametrize("budget", ["abc", "9" * 5000], ids=["word", "5000-digits"])
+def test_an_empty_or_uncountable_budget_reads_as_the_default_of_five(
+        capsys, seed, tmp_path, budget):
+    flow(tmp_path, phase="review", iteration=2, budget=budget)
 
     run = flow_doctor(capsys, seed, tmp_path)
 
@@ -1767,6 +1769,20 @@ def test_a_review_directory_that_cannot_be_made_is_the_terminal_check_s_one_fail
     assert [line for line in flow_lines(run) if line.startswith("FAIL")] == [fail]
     # No blank line follows the FAIL line, so the flow state group goes on.
     assert fail + "\n\n" not in run.out
+    assert "could not run" not in run.out
+    assert run.code == 1
+
+
+def test_an_iteration_of_5000_digits_fails_the_terminal_check_and_the_later_checks_go_on(
+        capsys, seed, tmp_path):
+    iteration = "9" * 5000
+    flow(tmp_path, phase="review", iteration=iteration, budget=5)
+
+    run = flow_doctor(capsys, seed, tmp_path)
+
+    assert [line for line in flow_lines(run) if "review loop" in line] == [
+        "FAIL  review loop's terminal state cannot be read: not an iteration number: " + iteration,
+        "ok    review loop iteration (%s) within budget (5)" % iteration]
     assert "could not run" not in run.out
     assert run.code == 1
 

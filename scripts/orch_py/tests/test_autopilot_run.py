@@ -309,9 +309,11 @@ def test_a_sync_request_runs_the_sync_prompt_under_the_sync_phase_word(w):
 # --- refusals and liveness failures -----------------------------------------------
 
 
-def test_an_issue_that_is_not_a_plain_number_is_refused(w, capsys):
-    assert w.run("7a") == 1
-    assert capsys.readouterr().err == "orch: issue must be a plain issue number, got: 7a\n"
+@pytest.mark.parametrize("issue", ["7a", "7" * 5000], ids=["word", "5000-digits"])
+def test_an_issue_that_is_not_a_plain_number_is_refused(w, capsys, issue):
+    assert w.run(issue) == 1
+    assert capsys.readouterr().err == (
+        "orch: issue must be a plain issue number, got: %s\n" % issue)
     assert w.starter.calls == []
 
 

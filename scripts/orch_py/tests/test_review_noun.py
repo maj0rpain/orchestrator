@@ -71,7 +71,8 @@ def test_begin_past_the_budget_refuses_leaving_the_flow_as_it_was(root, capsys, 
     assert state.read_text() == before
 
 
-@pytest.mark.parametrize("budget", [{}, {"budget": "lots"}], ids=["missing", "non-numeric"])
+@pytest.mark.parametrize("budget", [{}, {"budget": "lots"}, {"budget": "9" * 5000}],
+                         ids=["missing", "non-numeric", "5000-digits"])
 def test_begin_reads_a_budget_nobody_counted_as_the_default_of_5(root, capsys, budget, seed):
     flow(root, iteration=4, **budget)
 
@@ -120,12 +121,15 @@ def test_a_record_with_no_terminal_state_leaves_the_flake_rerun_spent(root, caps
     assert state_of(root)["flake_rerun_used"] is True
 
 
-def test_begin_on_an_iteration_that_is_no_number_dies_recording_nothing(root, capsys, seed):
-    state = flow(root, iteration="abc", budget=5)
+@pytest.mark.parametrize("iteration", ["abc", "9" * 5000, "0" * 5000],
+                         ids=["word", "5000-digits", "5000-zeros"])
+def test_begin_on_an_iteration_that_is_no_number_dies_recording_nothing(
+        root, capsys, seed, iteration):
+    state = flow(root, iteration=iteration, budget=5)
     before = state.read_text()
 
     assert answered(capsys, orch_review(seed, root, "begin")) == (
-        1, "", "orch: not an iteration number: abc\n")
+        1, "", "orch: not an iteration number: %s\n" % iteration)
     assert state.read_text() == before
 
 

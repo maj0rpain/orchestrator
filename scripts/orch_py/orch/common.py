@@ -11,7 +11,8 @@ every run:
 - the number tests: plain_number, plain_positive_number (no leading zero),
   is_positive_int, canonical_number (a plain number without its leading
   zeros), int_as_test_reads (an integer as bash's test reads it), and
-  is_number and is_positive_number, the decimal-number tests;
+  is_number and is_positive_number, the decimal-number tests, with
+  MAX_DIGITS, the most digits each takes, a decimal number's fraction apart;
 - the whitespace and words: SPACE, the ASCII set bash's [:space:] names,
   trim over it, IFS, the characters bash's read splits on, read_words, the
   split bash's read -r makes, and require_poll_knobs, the check a waiting
@@ -146,10 +147,15 @@ def _stream_write(stream, text: str) -> None:
     buffer.flush()
 
 
+# The most digits of a plain number, as many as a 64-bit number has: a longer
+# text is no number, and int may refuse it.
+MAX_DIGITS = 20
+
+
 def plain_number(text: str) -> bool:
-    """Whether <text> is a plain number: one or more ASCII digits and nothing
-    else."""
-    return text.isdigit() and text.isascii()
+    """Whether <text> is a plain number: 1 to MAX_DIGITS ASCII digits and
+    nothing else."""
+    return len(text) <= MAX_DIGITS and text.isdigit() and text.isascii()
 
 
 def canonical_number(text: str) -> str:
@@ -170,13 +176,14 @@ SPACE = " \t\n\r\v\f"
 
 def int_as_test_reads(text: str) -> Optional[int]:
     """<text> as bash's test reads an integer for -eq, -gt and -lt; None where
-    test would refuse it ("integer expected"), as for an empty text, a word or
-    a Python-only spelling such as `1_0`."""
+    test would refuse it ("integer expected"), as for an empty text, a word, a
+    Python-only spelling such as `1_0` or more digits than a plain number
+    has."""
     stripped = text.strip(SPACE)
     if not stripped:
         return None
     digits = stripped[1:] if stripped[0] in "+-" else stripped
-    if not (digits.isdigit() and digits.isascii()):
+    if not plain_number(digits):
         return None
     return int(stripped, 10)
 
@@ -222,15 +229,18 @@ def read_words(text: str, count: int) -> List[str]:
 
 def is_number(text: str) -> bool:
     """Whether <text> is a non-negative decimal number: digits with at most
-    one point, and not the point alone."""
+    one point, and not the point alone. The digits before the point are a
+    plain number (plain_number), so its float is finite; those after it are
+    unlimited."""
     if not text or not text.isascii():
         return False
     left, dot, right = text.partition(".")
     if not dot:
-        return left.isdigit()
+        return plain_number(left)
     if "." in right:
         return False
-    return bool(left or right) and (not left or left.isdigit()) and (not right or right.isdigit())
+    return (bool(left or right) and (not left or plain_number(left))
+            and (not right or right.isdigit()))
 
 
 def is_positive_number(text: str) -> bool:

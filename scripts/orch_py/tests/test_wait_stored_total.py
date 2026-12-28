@@ -42,8 +42,10 @@ def test_taken_uses_the_larger_of_slept_time_and_wall_clock(tmp_path):
     assert opened(tmp_path).taken() == 10
 
 
-@pytest.mark.parametrize("text", ["", "x\n0\n", "1\nsoon\n", "1\n"],
-                         ids=["empty", "start", "slept", "one-line"])
+@pytest.mark.parametrize("text", ["", "x\n0\n", "1\nsoon\n", "1\n", "9" * 400 + "\n0\n",
+                                  "9" * 5000 + "\n0\n", "1\n" + "9" * 400 + "\n"],
+                         ids=["empty", "start", "slept", "one-line", "start-of-400-digits",
+                              "start-of-5000-digits", "slept-of-400-digits"])
 def test_a_total_whose_lines_are_not_numbers_starts_afresh(tmp_path, text):
     path = stored_file(tmp_path, text)
 

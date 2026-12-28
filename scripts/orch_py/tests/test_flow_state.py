@@ -123,7 +123,8 @@ def test_a_required_value_dies_through_the_code_it_is_given(capsys):
 
 
 @pytest.mark.parametrize("value, number", [("42", 42), ("abc", "abc"), ("12x", "12x"),
-                                           ("-3", "-3")])
+                                           ("-3", "-3"), ("9" * 5000, "9" * 5000)],
+                         ids=["number", "word", "digits-first", "signed", "5000-digits"])
 def test_a_recorded_number_is_an_int_only_when_it_is_a_plain_number(value, number):
     assert recorded_number(value) == number
 
