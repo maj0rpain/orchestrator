@@ -38,6 +38,7 @@ class Element {
     this.children = [];
     this.append(...children);
   }
+  set textContent(text) { this.replaceChildren(text); }
   setAttribute() {}
   addEventListener() {}
 }
@@ -93,15 +94,6 @@ def page_shown(machine):
     return json.loads(ran.stdout)
 
 
-def test_work_in_a_state_every_object_has_a_member_for_is_at_work(machine):
-    queue_put(machine, "shop", work=[works("valueOf")])
-
-    page = page_shown(machine)
-
-    assert not page["#sections"]["hidden"]
-    assert "main: at work, 1 min" in page["#merge_queue ul"]["lines"]
-
-
 @pytest.mark.parametrize("state, line", [
     ("held", "main: held, its CI is failing: a check with no name, 1 min"),
     ("ci", "main: waiting for CI, its CI is failing: a check with no name, 1 min")])
@@ -139,7 +131,7 @@ class Words(NamedTuple):
               "left out: it changes workflow files", "waiting for CI", "stopped at a limit"),
         id="known"),
     pytest.param(
-        Words(*["constructor"] * 6),
+        Words(*["valueOf"] * 6),
         Words("pause", "needs you", "not started", "left out", "at work", "result unknown"),
         id="unknown")])
 def test_each_place_shows_its_own_text_for_a_word(machine, words, texts):
@@ -152,6 +144,8 @@ def test_each_place_shows_its_own_text_for_a_word(machine, words, texts):
 
     page = page_shown(machine)
 
+    assert not page["#sections"]["hidden"]
+    assert page["#newest"]["lines"] == ["Newest plugin version: 3.1.0, read 0 s ago"]
     assert texts.pause in page["#repos ul"]["lines"]
     assert ("acme/shop · spec · [%s](https://github.com/acme/shop/issues/9#issuecomment-1)"
             " · 1 min ago" % texts.needs_human) in page["#needs_human ul"]["lines"]
