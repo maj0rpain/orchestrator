@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.51
+
+The quick autopilot's verdict on an issue comes from two functions in place of one (#7164): `listed_verdict` judges an issue from its listed row, and `named_verdict` an issue the caller named, the only one of the two that can answer `skip missing`. The one function before them took both inputs and silently ignored one. The change is internal: every line `orch.sh autopilot candidates` prints, and every GitHub read it makes, stays as it was.
+
 ## 7.15.50
 
 The finished sweep (`orch.sh side-checkout prune`, which `/orchestrator:finish`, `orch.sh side-checkout add` and the watcher run) and `orch.sh doctor` read the issues of all the checkouts they judge in one call, where each started a `gh` process per checkout (#7162). A further checkout no longer adds an issue state read of its own, so both are faster and spend less of the GitHub rate limit. When the sweep cannot read the states, it gives one warning naming every issue, skips the merged-PR closes and still removes each finished checkout. An issue GitHub does not hold gets a warning of its own. `doctor`'s lines do not change.
