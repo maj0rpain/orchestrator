@@ -3462,7 +3462,7 @@ class Gh:
         or closed, in the order GitHub published them; none for a parent with
         none. One of another repository is left out, warning."""
         rows, foreign = parse_sub_issues(self._gh(
-            ["api", "--paginate", "repos/{owner}/{repo}/issues/%d/sub_issues" % parent,
+            ["api", "--paginate", "repos/{owner}/{repo}/issues/%d/sub_issues?per_page=100" % parent,
              "--jq", SUB_ISSUES_JQ]
         ))
         foreign_sub_issues_warn(parent, foreign)
@@ -3494,7 +3494,7 @@ class Gh:
         disagree with GitHub's own open-blocker count."""
         rows = parse_blockers(self._gh(
             ["api", "--paginate",
-             "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by" % n,
+             "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by?per_page=100" % n,
              "--jq", BLOCKERS_JQ]
         ))
         for row in rows:

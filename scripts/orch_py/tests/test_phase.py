@@ -351,8 +351,9 @@ def test_advance_from_another_directory_lists_the_tickets_on_the_handed_checkout
     git_repo(root, GITHUB_ORIGIN["origin"])
     flow(root, "implement", branch="orch/7-advancing", base_sha="abc1234", pr=3)
     complete(handoff(root, "03-implement.md"))
-    fixture_gh.reply(["api", "--paginate", "repos/{owner}/{repo}/issues/7/sub_issues", "--jq",
-                      SUB_ISSUES_JQ], sub_issue_line(7, 701, "CLOSED", reason="completed") + "\n")
+    fixture_gh.reply(["api", "--paginate", "repos/{owner}/{repo}/issues/7/sub_issues?per_page=100",
+                      "--jq", SUB_ISSUES_JQ],
+                     sub_issue_line(7, 701, "CLOSED", reason="completed") + "\n")
     move_elsewhere(tmp_path, monkeypatch)
 
     context = run_context(Git(), dict(CLAUDE, PATH=fixture_gh.path()), str(root))
