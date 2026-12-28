@@ -45,6 +45,9 @@ from orch.common import (DIR_STAMP_FORMAT, DIR_STAMP_PATTERN, dir_stamp, die, fi
 from orch.file_lock import file_lock_try
 from orch.git_helpers import git_common_dir_or_die
 
+# The largest process id a signal call takes: a larger number is no pid.
+MAX_PID = 2147483647
+
 
 def proc_start(pid: int, env: Mapping[str, str]) -> Optional[str]:
     """The process's start time as one whitespace-free token; None when it
@@ -78,11 +81,13 @@ def record_of(pid: int, env: Mapping[str, str]) -> Optional[str]:
 
 
 def record_pid(record: str) -> Optional[int]:
-    """The pid a record names; None when its first word is no plain pid."""
+    """The pid a record names; None when its first word is no plain pid, a
+    number above MAX_PID included."""
     words = record.split()
     if not words or not plain_number(words[0]):
         return None
-    return int(words[0])
+    pid = int(words[0])
+    return pid if pid <= MAX_PID else None
 
 
 def record_alive(record: str, env: Mapping[str, str]) -> bool:

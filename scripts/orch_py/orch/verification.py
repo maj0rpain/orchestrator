@@ -198,6 +198,9 @@ STOP_TURN = 0.05
 # nothing.
 LIVENESS_TURN = 1.0
 
+# The largest exit status a process can have: a larger recorded one is no status.
+MAX_STATUS = 255
+
 ENDED = "the run ended without a status - run the same command again"
 
 # The lines of a stale run stopped and replaced, of a replacement that would be
@@ -641,10 +644,10 @@ class Verification:
 
     def deliver(self, record: RunRecord) -> int:
         """Prints the finished run's stdout and stderr whole and answers its
-        status - 1, with an orch: line, for a command that itself exited 75
-        and for a run stopped at the ceiling (naming the process group when
-        it is still there after a grace) - then forgets the run, only once
-        everything was printed."""
+        status - 1 for a recorded text that is no exit status, and 1, with an
+        orch: line, for a command that itself exited 75 and for a run stopped
+        at the ceiling (naming the process group when it is still there after
+        a grace) - then forgets the run, only once everything was printed."""
         status = record.read("status") or ""
         overrun = record.read("overrun")
         group = record.group()
@@ -666,7 +669,7 @@ class Verification:
         sys.stderr.flush()
         sys.stderr.buffer.write(streams[1])
         sys.stderr.buffer.flush()
-        code = int(status) if plain_number(status) else 1
+        code = int(status) if plain_number(status) and int(status) <= MAX_STATUS else 1
         if overrun is not None:
             if gone:
                 warn("the run was still going after the ceiling of %ss (%s) and was stopped"
