@@ -1,5 +1,25 @@
 # Changelog
 
+## 7.15.49
+
+The fake clone that the autopilot tick, Pickup and side-checkout tests run on, and the doctor tests' own fake checkout, keep their common directory at `.git` under the checkout, where a real main checkout has it (#7149). The tick tests lose their second `exclude_of` and take the set-up of a git exclude file that cannot be written, and the message it causes, from the shared `unwritable_exclude`. Every test keeps its name, its cases and what it asserts. The change is test-only: nothing the plugin does changes.
+
+CONTRIBUTING's Layout entry for the git helpers module (`git_helpers.py`) says when the git exclude writer must be called, in place of a closed list of three callers that had gone stale (#7150): every command that can be the first to write under `.orchestrator/` calls `exclude_orch_dirs`. The change is docs-only: nothing the plugin does changes.
+
+A test of `orch.sh verification run` is renamed for the rule all four of its cases share: a recorded status is delivered as it is up to 255, and as 1 otherwise (#7161). Its old name called every case a status no process can have, which 255 is not. The change is test-only: the cases, what the test asserts and the verification code do not change.
+
+In the autopilot module, the parameter of `verdict` that holds an issue's state and labels as already read is now called `state_labels` instead of `named` (#7163), so its signature reads without the docstring. `autopilot candidates` answers exactly as before.
+
+The test that a new finding bundle refuses a member that is no issue of the repo runs two rows, a number GitHub holds nothing for and an open PR's (#7165). Its closed PR row is gone: the read of the members leaves out a PR's number whatever its state, so the row repeated the open PR's. The test of the same refusal under `--into` keeps its closed PR row, which the skip of a member already closed into the bundle could swallow. The change is test-only: nothing the plugin does changes.
+
+The refusal of a closed member of a new bundle by `finding-triage bundle` is now asserted by one test instead of two (#7166): `test_a_closed_member_is_refused` is deleted, and the `closed-first` row of the test over two failing members keeps the case. The change is test-only: the command itself does not change.
+
+The merge-batch test of too few PRs to combine while the base branch settles sets PR #12 up once, up to date with `main`, where it set it up behind `main` and then overrode that (#7170). It keeps its name and what it asserts. The change is test-only: nothing the plugin does changes.
+
+The docstring of the docs linter's `judge_files` says which other files a rule's `judge` callback may read itself: one that the judged file names or sits beside (#7176). It said that a rule reads every other file outside the callback, which three correct rules, those on command routes, agent settings and the `orch.sh` resolution, do not do. Only the docstring changes: the linter reports the same findings in the same order.
+
+Two docstrings of the docs linter's Markdown readers, the module's and `read_file`'s, now say that a rule `judge_files` fits calls `read_file` as well for what it needs from another file, as `judge_files`' own docstring and the rules that use both already do (#7177). Only docstrings change: the linter's findings stay as they were.
+
 ## 7.15.48
 
 The dashboard's tests start one server and one `node` run fewer (#7136): the case of a work state named like a member every object has, `valueOf`, is now part of the test over each place's text for a word. The page tests' stand-in for the browser's document prints the text of a place filled through `textContent`, which it printed as empty before, and the server tests pass `serve_forever`'s poll interval by name. The change is test-only: the dashboard itself does not change.
