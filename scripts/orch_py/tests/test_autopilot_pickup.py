@@ -59,27 +59,13 @@ class Picker(Ticker):
     """The tick fixture, with issues a pickup can make a side checkout for
     and side checkouts already holding a flow."""
 
-    def addable(self, name):
-        """Side checkout <name> can be added: origin's main fetched, the
-        worktree added at it and its git folder made as git makes it. Its
-        path."""
-        path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
-        gitdir = Path(self.main) / ".git" / "worktrees" / name
-        main_git = self.git.at(self.main)
-        main_git.seed("fetch_branch", "main", answer=None)
-        main_git.seed("worktree_add_detached", path, "refs/remotes/origin/main", answer=None)
-        self.git.at(path).seed("absolute_git_dir", answer=str(gitdir))
-        gitdir.mkdir(parents=True, exist_ok=True)
-        (gitdir / "HEAD").write_text("ref: refs/heads/main\n")
-        return path
-
     def issue(self, n, title, *labels):
         """Issue #n, open, titled <title>, carrying <labels> (ready for
         agent at spec when none), its side checkout addable under its short
         slug."""
         self.seed.issue(n, "open", *(labels or READY_SPEC))
         self.seed.title(n, title)
-        self.addable(short_slug(title))
+        self.clone.addable(short_slug(title))
 
     def side(self, name, n, phase="spec"):
         """Side checkout <name> recording issue #n, holding its flow at
@@ -847,7 +833,7 @@ def test_a_failed_side_checkout_add_is_a_failure_its_report_on_the_tick_s_stderr
 def test_a_pickup_whose_short_slug_git_still_records_a_deleted_worktree_at_takes_the_next_name(p):
     p.issue(7, "Add the widget")
     p.clone.stale("add-the-widget")
-    side = p.addable("add-the-widget-7")
+    side, _ = p.clone.addable("add-the-widget-7")
 
     assert p.tick() == 0
     [(argv, how)] = p.children.of("init")

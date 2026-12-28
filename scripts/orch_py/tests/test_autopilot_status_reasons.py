@@ -34,6 +34,16 @@ def reasons(t):
     return {entry["pr"]: entry["reason"] for entry in listed(t)}
 
 
+def one_at_a_time(t):
+    """PRs go one at a time: PR #12 of issue #7, up to date with main with its checks
+    pending, has the turn, and PRs #13 and #14 of issues #8 and #9 are behind main."""
+    t.set("merge-batch", "1")
+    t.approved(7, 12)
+    t.seed.checks(12, "all", "pending")
+    t.behind(8, 13)
+    t.behind(9, 14)
+
+
 # --- the reasons a batch is built with --------------------------------------------
 
 
@@ -210,10 +220,7 @@ def test_a_batch_that_cannot_be_read_keeps_the_reasons(t):
 
 
 def test_a_pr_that_waits_behind_one_alone_has_no_reason(t):
-    t.set("merge-batch", "1")
-    t.three()
-    t.approved(7, 12)
-    t.seed.checks(12, "all", "pending")
+    one_at_a_time(t)
     t.seed.checks(13, "all", "failing")
 
     assert t.tick() == 0
@@ -279,10 +286,7 @@ def test_a_pr_approved_later_that_conflicts_first_is_still_told_as_approved_late
 
 
 def test_a_conflict_is_told_with_no_batch_open_also_where_prs_go_one_at_a_time(t):
-    t.set("merge-batch", "1")
-    t.three()
-    t.approved(7, 12)
-    t.seed.checks(12, "all", "pending")
+    one_at_a_time(t)
     conflict(t, TIP, head_of(13))
 
     assert t.tick() == 0
