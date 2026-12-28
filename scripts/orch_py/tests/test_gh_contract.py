@@ -909,8 +909,8 @@ def test_a_parent_lookup_that_does_not_parse_fails(fixture_gh, answer):
     assert failed.value.stderr == "gh answered an issue's parent that does not parse: " + answer
 
 
-SUB_ISSUES = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/sub_issues", "--jq",
-              '.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
+SUB_ISSUES = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/sub_issues?per_page=100",
+              "--jq", '.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
               '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")\\t'
               '\\(.repository_url // "")\\t\\(.parent_issue_url // "")"']
 # The two URLs a sub-issue row of the pinned repo's own ends in.
@@ -988,7 +988,8 @@ def test_a_line_that_is_no_sub_issue_is_unparsed(answer):
 
 
 # The read of #5's blockers, a foreign one refused.
-BLOCKERS = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/dependencies/blocked_by",
+BLOCKERS = ["api", "--paginate",
+            "repos/{owner}/{repo}/issues/5/dependencies/blocked_by?per_page=100",
             "--jq", '.[] | "\\(.number)\\t\\(.repository_url // "")"']
 REPO_NAME = ["api", "repos/{owner}/{repo}", "--jq", ".full_name"]
 
