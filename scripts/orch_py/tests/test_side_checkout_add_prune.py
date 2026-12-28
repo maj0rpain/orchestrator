@@ -149,6 +149,13 @@ def clone(tmp_path, seed):
     return Clone(tmp_path, seed)
 
 
+@pytest.fixture
+def state_reads_gh(clone):
+    """The gh fake on the clone's store, keeping the reads of state and labels
+    it is asked for, in order, in its `reads`."""
+    return StateReadsGh(clone.seed.store, {}, sleep=lambda _: None, reads=[])
+
+
 def side_run(clone, root, gh=None, here=None):
     """The run object for a verb run on <clone>'s git from the checkout at
     <root> (and in <here>, <root> when None), at NOW, the gh fake on the
@@ -253,7 +260,7 @@ def test_with_nothing_finished_the_sweep_says_so(capsys, clone):
 
 
 def test_a_checkout_whose_verdict_cannot_be_read_stops_the_sweep_before_anything_goes(
-        capsys, clone):
+        capsys, clone, state_reads_gh):
     fin = clone.quick("fin", 20, 60)
     broken = clone.quick("broken", 21, 61)
     clone.git.at(broken).seed("status",
@@ -261,17 +268,15 @@ def test_a_checkout_whose_verdict_cannot_be_read_stops_the_sweep_before_anything
     bad = clone.add("bad", "orch/bad-flow")
     (Path(bad) / ".orchestrator").mkdir()
     (Path(bad) / ".orchestrator" / "state.json").write_text('{"phase": "do')
-    reads = []
-    gh = StateReadsGh(clone.seed.store, {}, sleep=lambda _: None, reads=reads)
 
-    assert prune(capsys, clone, gh=gh) == (1, "", "".join(line + "\n" for line in [
+    assert prune(capsys, clone, gh=state_reads_gh) == (1, "", "".join(line + "\n" for line in [
         "orch: could not check %s: git status failed - cannot check the working tree:"
         " fatal: index file corrupt" % broken,
         "orch: could not check %s: could not read %s/.orchestrator/state.json" % (bad, bad),
         "orch: 2 checkout(s) could not be checked - nothing was removed",
     ]))
     assert "quick/20-fin" in clone.git.branches and os.path.isdir(fin)
-    assert reads == []
+    assert state_reads_gh.reads == []
 
 
 @pytest.mark.parametrize("operation", ["adapter_pr_state_refs", "adapter_prs_merged"])
@@ -799,7 +804,8 @@ def test_a_finished_checkout_s_open_issue_its_pr_left_behind_is_closed_before_it
     assert out.count("removed side checkout") == 5
 
 
-def test_one_read_answers_the_states_of_every_finished_checkout_s_issue(capsys, clone):
+def test_one_read_answers_the_states_of_every_finished_checkout_s_issue(
+        capsys, clone, state_reads_gh):
     hold_flow(clone.tmp_path, slug="bm-flow", phase="done", branch="orch/bm-flow", pr="721",
               issue=621)
     clone.merged(clone.seed, 721, "orch/bm-flow", sha_of("main"))
@@ -808,10 +814,8 @@ def test_one_read_answers_the_states_of_every_finished_checkout_s_issue(capsys, 
     for issue in (621, 622, 623):
         clone.seed.issue(issue, "open")
         clone.seed.pr_merged(issue + 100, HOUR_AGO, issue)
-    reads = []
-    gh = StateReadsGh(clone.seed.store, {}, sleep=lambda _: None, reads=reads)
 
-    assert prune(capsys, clone, gh=gh) == (0, "".join(line + "\n" for line in [
+    assert prune(capsys, clone, gh=state_reads_gh) == (0, "".join(line + "\n" for line in [
         ".orchestrator/archive/%s-bm-flow" % STAMP,
         "archived the main checkout's flow in place - main is still checked out",
         ".orchestrator/archive/%s-fl-flow" % STAMP,
@@ -820,7 +824,7 @@ def test_one_read_answers_the_states_of_every_finished_checkout_s_issue(capsys, 
         "removed side checkout " + qk,
         "deleted branch quick/623-qk",
     ]), "")
-    assert reads == [[621, 622, 623]]
+    assert state_reads_gh.reads == [[621, 622, 623]]
     assert [clone.seed.state_of(n) for n in (621, 622, 623)] == ["CLOSED"] * 3
 
 
@@ -841,17 +845,16 @@ def test_the_states_are_read_before_the_first_checkout_goes(capsys, clone):
     assert standing == ["orch/fl-flow", "quick/627-qk"]
 
 
-def test_finished_checkouts_naming_no_issue_close_nothing_and_read_no_state(capsys, clone):
+def test_finished_checkouts_naming_no_issue_close_nothing_and_read_no_state(
+        capsys, clone, state_reads_gh):
     clone.flow("nf", 704)
     ot = clone.add("ot", "feature/ot")
     clone.merged(clone.seed, 705, "feature/ot", sha_of("ot"))
     clone.seed.issue(605, "open")
     clone.seed.pr_merged(705, HOUR_AGO, 605)
-    reads = []
-    gh = StateReadsGh(clone.seed.store, {}, sleep=lambda _: None, reads=reads)
 
-    code, out, err = prune(capsys, clone, gh=gh)
-    assert (code, err, reads) == (0, "", [])
+    code, out, err = prune(capsys, clone, gh=state_reads_gh)
+    assert (code, err, state_reads_gh.reads) == (0, "", [])
     assert out.endswith("removed side checkout %s\ndeleted branch feature/ot\n" % ot)
     assert clone.seed.state_of(605) == "OPEN"
 
@@ -945,15 +948,13 @@ CLOSED_THROUGH = ("Closed by the orchestrator: PR #%d merged into `main` with `C
 
 
 def test_two_finished_checkouts_naming_one_issue_ask_for_it_once_and_close_it_once(
-        capsys, clone):
+        capsys, clone, state_reads_gh):
     two_naming_one_issue(clone)
     # A second close would warn of a merge inside the grace period.
     clone.seed.pr_merged(731, MINUTE_AGO, 630)
-    reads = []
-    gh = StateReadsGh(clone.seed.store, {}, sleep=lambda _: None, reads=reads)
 
-    code, out, err = prune(capsys, clone, gh=gh)
-    assert (code, err, reads) == (0, "", [[630]])
+    code, out, err = prune(capsys, clone, gh=state_reads_gh)
+    assert (code, err, state_reads_gh.reads) == (0, "", [[630]])
     assert clone.seed.state_of(630) == "CLOSED"
     assert clone.seed.comments_of(630) == [CLOSED_THROUGH % 730]
     assert out.count("removed side checkout") == 2
