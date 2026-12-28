@@ -1120,33 +1120,55 @@ def check_autopilot_claims(d: Doctor) -> None:
                  " ref: git push origin :%s" % (claim.host, claim_ref(int(claim.issue))))
 
 
-def check_autopilot_side_flows(d: Doctor) -> None:
-    """check_flow_autopilot_label's check for each autopilot flow living in
-    a side checkout other than this one: the watcher makes those, so a plain
-    doctor in the main checkout is where a label that disagrees with a side
-    checkout's recorded phase is seen, its issue the one the checkout scan
-    read from its marker. One whose marker records no issue,
-    with no flow, or whose state file is not exactly one JSON object is
-    passed over, and so is one whose issue cannot be read."""
-    found = d.checkouts()
+class SideFlow(NamedTuple):
+    """The flow in a side checkout: the issue its marker records, the phase
+    its state file does, and the checkout's name."""
+
+    issue: int
+    phase: str
+    name: str
+
+
+def side_flows(d: Doctor) -> List[SideFlow]:
+    """The flow in each side checkout but the one doctor runs in, in the
+    checkout scan's order. One whose marker records no issue, with no flow,
+    or whose state file is not exactly one JSON object is left out."""
     here = os.path.realpath(d.root)
-    for checkout in found or ():
-        if checkout.kind != "side" or checkout.path == here:
-            continue
-        issue = checkout.issue
-        if issue is None:
+    flows = []
+    for checkout in d.checkouts() or ():
+        if checkout.kind != "side" or checkout.path == here or checkout.issue is None:
             continue
         state = flow_state_get_many(flow_state_file(checkout.path), ("phase",))
-        if state is None:
+        if state is not None:
+            flows.append(SideFlow(int(checkout.issue), state["phase"],
+                                  os.path.basename(checkout.path)))
+    return flows
+
+
+def check_autopilot_side_flows(d: Doctor) -> None:
+    """check_flow_autopilot_label's check for each flow side_flows finds: the
+    watcher makes side checkouts, so a plain doctor in the main checkout is
+    where a label that disagrees with a side checkout's recorded phase is
+    seen. With no such flow there is nothing to ask GitHub, so the gate - and
+    a skip with GitHub unreachable - only counts once one exists. Every
+    issue's labels come from one read asking for each issue once: where it
+    fails, every flow is passed over silently, and an issue GitHub does not
+    hold passes over its own flows alone."""
+    flows = side_flows(d)
+    if not flows or not d.gh_gate():
+        return
+    issues = list(dict.fromkeys(flow.issue for flow in flows))
+    try:
+        answered = d.gh.issues_state_labels(issues)
+    except GhFailed:
+        # Silent by design: a label that cannot be read is no disagreement.
+        return
+    for flow in flows:
+        if flow.issue not in answered:
             continue
-        if not d.gh_gate():
-            return
-        standing, _ = standing_read(d.gh, recorded_number(issue))
-        if standing is None:
-            continue
-        phase_label_verdict(d, issue, state["phase"], standing.labels,
-                            "its side checkout " + os.path.basename(checkout.path),
-                            "phase label of #" + issue)
+        _, labels = answered[flow.issue]
+        phase_label_verdict(d, str(flow.issue), flow.phase, labels,
+                            "its side checkout " + flow.name, "phase label of #%d" % flow.issue)
 
 
 # The flow checks' group header.
