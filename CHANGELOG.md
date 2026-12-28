@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.42
+
+The listing of a spec's sub-issues and the listing of an issue's blockers ask GitHub for 100 rows per page, where they took its default of 30 (#6994). A breakdown of 31 to 100 tickets is now read in one request instead of two to four, and 31 to 50 blockers in one instead of two, so ticket commands and open-tickets checks are faster and spend less of the GitHub rate limit. Both listings still read every page, and what they answer does not change.
+
 ## 7.15.41
 
 The tests of `orch.sh branch sync` and of the autopilot's syncs read the tip of a branch on their bare origin from its loose ref file, and start git only where the ref is packed or absent (#7009). One shared helper, `loose_tip`, holds that read. Every test keeps its name, its cases and what it asserts. The change is test-only: nothing the plugin does changes.
