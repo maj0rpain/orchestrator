@@ -21,13 +21,16 @@ link, where bash, for every ticket, read the listing before the link and, when
 it was to have any, the blockers after it, and rewrote the body; a resumed
 ticket with a blocker of another repository is refused, where bash took the
 blocker's number as one of this repo's; and publish with no Repo that resolves
-prints the remedy alone, where bash printed the failed create above it."""
+prints the remedy alone, where bash printed the failed create above it.
+A publish that writes adds the git exclude lines first, in the clone's exclude
+file under tmp_path, where bash added none."""
 from __future__ import annotations
 
 import pytest
 
-from conftest import (FOREIGN_BLOCKER, GH_502, git_repo, labels_doc, move_elsewhere, snapshot,
-                      unreadable, write_labels_doc)
+from conftest import (EXCLUDE_LINES, FOREIGN_BLOCKER, GH_502, exclude_of, git_repo,
+                      labels_doc, move_elsewhere, seed_common_dir, snapshot, unreadable,
+                      unwritable_exclude, write_labels_doc)
 from orch import breakdown
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -42,10 +45,12 @@ ORIGIN = {"origin": "https://github.com/o/r.git"}
 def orch_breakdown(root, seed, *argv, remotes=ORIGIN, fake_gh=FakeGh):
     """`orch.sh breakdown <argv>` in-process, in a context made at the
     checkout at <root> with
-    <remotes> as its remotes, with the gh fake - a <fake_gh> - on <seed>'s
+    <remotes> as its remotes and <root>/.git, made when it is not there, as
+    its common directory, with the gh fake - a <fake_gh> - on <seed>'s
     store pinned to that checkout's origin: its exit code, a SystemExit's
     included."""
     git = FakeGit(remotes, toplevel=str(root))
+    seed_common_dir(git, root)
     pin = RepoPin({}, git)
     gh = fake_gh(seed.store, {}, pin=pin, sleep=lambda _: None)
     try:
@@ -102,6 +107,7 @@ def test_a_saved_draft_not_published_is_partial_with_no_github_read_or_repo(root
 
     assert orch_breakdown(root, seed, "state", "50", remotes={}) == 0
     assert capsys.readouterr() == ("partial\n", "")
+    assert not exclude_of(root).exists()
 
 
 PUBLISHED_NUMBERS = "1 100 created\n1 100 linked\n2 101 created\n2 101 linked\n"
@@ -390,6 +396,7 @@ def test_a_malformed_draft_dies_naming_its_line_and_saves_nothing(
 
     assert capsys.readouterr() == ("", "orch: the breakdown draft is malformed: %s\n" % message)
     assert not (root / ".orchestrator").exists()
+    assert not exclude_of(root).exists()
     assert spec.title_of(100) is None
 
 
@@ -408,6 +415,7 @@ def test_a_draft_whose_blockers_cannot_be_ordered_creates_and_saves_nothing(
 
     assert capsys.readouterr() == ("", "orch: %s\n" % message)
     assert not (root / ".orchestrator").exists()
+    assert not exclude_of(root).exists()
     assert spec.title_of(100) is None
 
 
@@ -537,6 +545,7 @@ def test_a_rerun_on_a_whole_published_save_point_prints_its_numbers_in_one_listi
     assert capsys.readouterr() == (printed, "")
     spec.unfail()
     assert (snapshot(spec.store), snapshot(directory)) == before
+    assert not exclude_of(root).exists()
 
 
 @pytest.mark.parametrize("linked, unlinked", [((), (100, 101)), ((101,), (100,))],
@@ -795,6 +804,33 @@ def test_publish_with_no_repo_dies_with_the_remedy_after_saving_the_draft(
     assert (root / ".orchestrator/breakdown/50/draft.md").read_text() == DRAFT
     assert spec.title_of(100) is None
     assert save_point_left(root) == (None, False)
+    assert exclude_of(root).read_text() == EXCLUDE_LINES
+
+
+# --- publish's git exclude lines ------------------------------------------------
+
+
+@pytest.mark.parametrize("saved", [False, True], ids=["first-run", "resume"])
+def test_publish_excludes_the_plugin_s_directories(root, spec, tmp_path, capsys, saved):
+    if saved:
+        planted_save_point(root, DRAFT, "")
+
+    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 0
+
+    assert capsys.readouterr() == ("100\n101\n102\n", "")
+    assert exclude_of(root).read_text() == EXCLUDE_LINES
+
+
+def test_an_exclude_file_that_cannot_be_written_stops_publish_before_any_write(
+        root, spec, tmp_path, capsys):
+    stderr = unwritable_exclude(root)
+    before = snapshot(spec.store)
+
+    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
+
+    assert capsys.readouterr() == ("", stderr)
+    assert not (root / ".orchestrator").exists()
+    assert snapshot(spec.store) == before
 
 
 # --- the refusals -------------------------------------------------------------

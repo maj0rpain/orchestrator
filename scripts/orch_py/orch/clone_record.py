@@ -13,7 +13,7 @@ import json
 import os
 import re
 from typing import Any, Callable, Generic, List, Optional, TypeVar
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from orch.autopilot_session import autopilot_dir
 from orch.common import file_write_atomic, read_text, rm_f_or_raise, warn
@@ -49,12 +49,13 @@ def _folder_path(main: str, folder: str) -> str:
 
 
 def record_names(main: str, words: str, folder: str) -> List[str]:
-    """The names of the files in <folder> of the autopilot directory of the main
-    checkout <main>, sorted: the records there, each of which a message calls <words>.
+    """The names of the records in <folder> of the autopilot directory of the main
+    checkout <main>, sorted, each of which a message calls <words>: the names that a
+    CloneRecord in that folder takes, not the percent-encoded names of the files.
     No name where there is no such folder, or, warned of, where it cannot be listed."""
     directory = _folder_path(main, folder)
     try:
-        return sorted(os.listdir(directory))
+        return sorted(unquote(name) for name in os.listdir(directory))
     except FileNotFoundError:
         return []
     except OSError as failed:

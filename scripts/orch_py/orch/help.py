@@ -130,12 +130,14 @@ orch.sh - deterministic operations for the orchestrator flow
                               for an approved PR
   autopilot sync-fail <reason>
                               stop a failed sync, keeping orch:sync
-  autopilot tick              one watcher pass, writing the status file at its
-                              start, once the merge queue's steps are over and
-                              at its end: while a GitHub API rate-limit
-                              pause holds, the tick does nothing else. Otherwise
-                              it reads the GitHub quota for the early pause,
-                              cleans up this clone's stale claims and closes
+  autopilot tick              git-exclude .orchestrator/ in the clone's shared
+                              info/exclude, then one watcher pass, writing the
+                              status file at its start, once the merge queue's
+                              steps are over and at its end: while a GitHub API
+                              rate-limit pause holds, the tick does nothing
+                              else. Otherwise it reads the GitHub quota for the
+                              early pause, cleans up this clone's stale claims
+                              and closes
                               the issues of merged PRs. Unless an early GitHub
                               pause holds the tick, it then reads the CI of
                               the base branch in effect and of the base of each
@@ -240,7 +242,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               and starts
                               `autopilot run` detached. Claude Code only;
                               needs orchestrator.autopilot.permission-mode
-  autopilot tick --queue      the merge queue alone, between two ticks: look
+  autopilot tick --queue      the merge queue alone, between two ticks:
+                              git-exclude .orchestrator/ as tick does, then look
                               once, with one GitHub request each, at the PRs
                               the last tick left waiting for their CI or their
                               mergeability, and with a git fetch at the base
@@ -770,8 +773,10 @@ orch.sh - deterministic operations for the orchestrator flow
   ticket report save <n> <file>
                               store ticket <n>'s returned report at
                               .orchestrator/reports/<n>.md, replacing an
-                              earlier save; a missing or empty file is
-                              refused (exit 1) and nothing is written
+                              earlier save, after it git-excludes
+                              .orchestrator/ in the clone's shared
+                              info/exclude; a missing, empty or unreadable
+                              file is refused (exit 1) and nothing is written
   ticket report show <n>     print ticket <n>'s saved report; exits 1 when
                               none is saved
   ticket reset <parent>      reopen every sub-issue of <parent> in this repo
@@ -799,11 +804,13 @@ orch.sh - deterministic operations for the orchestrator flow
                               parent's breakdown save point is removed. A
                               repeat changes nothing
   breakdown publish <parent> <draft-file>
-                              save the approved ticket draft (the first run
-                              only; a saved draft wins), then publish every
-                              ticket not yet recorded, in dependency order,
-                              each created with its `## Blocked by` section
-                              written from its blockers. A ticket an earlier
+                              git-exclude .orchestrator/ in the clone's
+                              shared info/exclude, save the approved ticket
+                              draft (the first run only; a saved draft wins),
+                              then publish every ticket not yet recorded, in
+                              dependency order, each created with its
+                              `## Blocked by` section written from its
+                              blockers. A ticket an earlier
                               run recorded as created but not linked is given
                               the link and edges it lacks, and it alone has
                               that section rewritten, even when its sub-issue
@@ -1064,13 +1071,16 @@ orch.sh - deterministic operations for the orchestrator flow
                               says "orch: still running" on stderr and exits
                               75 - run it again; the 900 s total counts from
                               the first call, per PR and head commit, and is
-                              forgotten once an outcome is delivered.
+                              forgotten once an outcome is delivered. The
+                              waiting form first git-excludes .orchestrator/
+                              in the clone's shared info/exclude.
                               --no-wait makes one pass: it prints pending
                               where the waiting form would wait, never sleeps,
                               reads no total and writes no state, wait file
                               or guard; a GitHub rate limit prints
                               unreachable at once. A refusal (usage, knob,
-                              state or Repo) exits 2
+                              state, Repo or an exclude file that cannot be
+                              written) exits 2
   review base-ci              print what the base branch's CI says for the
                               flow's PR, in one look that never waits and
                               writes nothing: unreachable, with the reason;
@@ -1421,11 +1431,13 @@ orch.sh - deterministic operations for the orchestrator flow
   verification run <command>  run <command>, one shell command line, with
                               bash -c detached from this call, in a process
                               group of its own, so stopping the call stops
-                              nothing. Blocks ORCH_WAIT_BLOCK seconds
-                              (default 570; a value that is not a positive
-                              number is refused). Finished in time: prints
-                              the command's stdout and stderr whole and exits
-                              with its status; a command that itself exits 75
+                              nothing. First git-excludes .orchestrator/ in
+                              the clone's shared info/exclude. Blocks
+                              ORCH_WAIT_BLOCK seconds (default 570; a value
+                              that is not a positive number is refused).
+                              Finished in time: prints the command's stdout
+                              and stderr whole and exits with its status; a
+                              command that itself exits 75
                               is delivered as exit 1 with an orch: line
                               naming its real status. Still going: stdout
                               empty, stderr "orch: still running after <n>s -

@@ -229,6 +229,8 @@ def scan_plugin_root_placeholder(root: str) -> List[str]:
 STOP_SOURCE = "skills/orch-flow/SKILL.md"
 STOP_FIRST = re.compile(r"^If `orch.sh` is at none of these paths")
 STOP_LAST = re.compile(r"which is unverified\)\.$")
+# The part of a skill the rule judges, as an unread finding names it.
+STOP_PART = "its skills-only stop text"
 
 
 def stop_text(lines: List[str]) -> str:
@@ -247,28 +249,31 @@ def stop_text(lines: List[str]) -> str:
     return "".join(line + "\n" for line in kept).rstrip("\n")
 
 
+def _stop_text_drift(root: str, reference: str) -> List[str]:
+    """Each skill whose stop text is not <reference>, orch-flow's, word for
+    word, and each Claude-Code-only skill carrying any."""
+    def judge(path: str, lines: List[str]) -> List[str]:
+        copy = stop_text(lines)
+        if claude_code_only(lines):
+            return ([path + ": Claude Code only skill carries skills-only stop text"]
+                    if copy else [])
+        if copy != reference:
+            return [path + ": skills-only stop text differs from orch-flow's"]
+        return []
+
+    paths = [relative(root, path) for path in sorted_glob(root, "skills/*/SKILL.md")]
+    return judge_files(root, paths, STOP_PART, judge)
+
+
 def scan_stop_text(root: str) -> List[str]:
     """Each skill whose stop text is not orch-flow's word for word, and each
     Claude-Code-only skill carrying any. With no stop text of orch-flow's to
     match, its skill missing or unreadable or carrying none, the line saying
     so is returned alone."""
-    what = "its skills-only stop text"
-
-    def judge_source(source: str, source_lines: List[str]) -> List[str]:
-        reference = stop_text(source_lines)
+    def judge(path: str, lines: List[str]) -> List[str]:
+        reference = stop_text(lines)
         if not reference:
-            return [source + ": carries no skills-only stop text"]
+            return [path + ": carries no skills-only stop text"]
+        return _stop_text_drift(root, reference)
 
-        def judge(path: str, lines: List[str]) -> List[str]:
-            copy = stop_text(lines)
-            if claude_code_only(lines):
-                return ([path + ": Claude Code only skill carries skills-only stop text"]
-                        if copy else [])
-            if copy != reference:
-                return [path + ": skills-only stop text differs from orch-flow's"]
-            return []
-
-        paths = [relative(root, path) for path in sorted_glob(root, "skills/*/SKILL.md")]
-        return judge_files(root, paths, what, judge)
-
-    return judge_files(root, (STOP_SOURCE,), what, judge_source)
+    return judge_files(root, (STOP_SOURCE,), STOP_PART, judge)

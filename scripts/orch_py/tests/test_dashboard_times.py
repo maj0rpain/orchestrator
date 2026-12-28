@@ -45,6 +45,12 @@ def history_put(machine, project, *lines, first=FORMAT_LINE, changed=NOW):
     return path
 
 
+def history_shown(data):
+    """The state of the one repo's history in <data>, and its done flows' issues."""
+    [repo] = data["repos"]
+    return repo["history"], [item["issue"] for item in data["done"]]
+
+
 # --- running now -----------------------------------------------------------------
 
 
@@ -295,18 +301,10 @@ def test_a_history_file_that_is_a_link_is_not_read(machine, tmp_path):
     path.rename(tmp_path / "elsewhere.jsonl")
     path.symlink_to(tmp_path / "elsewhere.jsonl")
 
-    data = machine.data()
-
-    assert ([repo["history"] for repo in data["repos"]], data["done"]) == (["broken"], [])
+    assert history_shown(machine.data()) == ("broken", [])
 
 
 # --- a history already read ------------------------------------------------------
-
-
-def history_shown(data):
-    """The state of the one repo's history in <data>, and its done flows' issues."""
-    [repo] = data["repos"]
-    return repo["history"], [item["issue"] for item in data["done"]]
 
 
 def test_a_history_is_read_again_only_once_it_has_changed(machine):

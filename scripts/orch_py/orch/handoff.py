@@ -107,6 +107,16 @@ def autopilot_block_values(text: str, key: str) -> List[str]:
     return _block_values(section_body(text, AUTOPILOT_HEADING), key)
 
 
+def _count_failure(section: Section, heading: str) -> Optional[str]:
+    """The FAIL line of the required <section> under <heading> when it does
+    not stand exactly once - missing or repeated - else None."""
+    if section.count == 0:
+        return "FAIL missing section: " + heading
+    if section.count > 1:
+        return "FAIL repeated section: " + heading
+    return None
+
+
 def autopilot_block_report(sections: Mapping[str, Section]) -> Tuple[List[str], int]:
     """The `## Autopilot` block of the plan parsed as <sections>, in
     handoff_report's lines: `ok ## Autopilot`, or one FAIL line per problem
@@ -114,11 +124,11 @@ def autopilot_block_report(sections: Mapping[str, Section]) -> Tuple[List[str], 
     that one FAIL line, no key checked - and is `Rounds` and `Budget`, each
     one line holding a whole number of 1 or more."""
     block = heading_section(sections, AUTOPILOT_HEADING)
-    if block.count == 0:
-        return ["FAIL missing section: " + AUTOPILOT_HEADING], 1
-    # The parser joins the blocks' bodies, so their keys say nothing reliable.
-    if block.count > 1:
-        return ["FAIL repeated section: " + AUTOPILOT_HEADING], 1
+    count_failure = _count_failure(block, AUTOPILOT_HEADING)
+    # No key of a repeated block is checked: the parser joins the blocks'
+    # bodies, so their keys say nothing reliable.
+    if count_failure is not None:
+        return [count_failure], 1
     lines = []
     for key in AUTOPILOT_BLOCK_KEYS:
         values = _block_values(block.body, key)
@@ -202,10 +212,9 @@ def handoff_report(text: str, name: str, rule: HandoffRule) -> Tuple[List[str], 
     lines = []
     for heading in required:
         section = heading_section(sections, heading)
-        if section.count == 0:
-            lines.append("FAIL missing section: " + heading)
-        elif section.count > 1:
-            lines.append("FAIL repeated section: " + heading)
+        count_failure = _count_failure(section, heading)
+        if count_failure is not None:
+            lines.append(count_failure)
         elif not trim("".join(section.body)):
             lines.append("FAIL empty section: " + heading)
         else:
@@ -688,7 +697,7 @@ def post_verb(argv: List[str], gh_of, env: Mapping[str, str], root: str) -> int:
         die("handoff not found: " + path)
     state = require_issue(flow_state_file(root), env, ("host_fallbacks",))
     issue = state["issue"]
-    rule = handoff_rule(state, autopilot_block=autopilot_active(env))
+    rule = handoff_rule(state, autopilot_block=True)
     status, text = handoff_read_checked(path, name + ".md", rule)
     if status != 0:
         die("handoff %s is not valid - nothing posted" % path)

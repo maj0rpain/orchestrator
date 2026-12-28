@@ -48,7 +48,10 @@ class BaseCommits:
 
     def checks(self, sha: str) -> List[CommitCheck]:
         """The checks of <sha>, one of these commits. Raises GhFailed on a
-        failed read."""
+        failed read. A <sha> that is not one of these commits is a programming
+        error, a ValueError."""
+        if sha not in self.shas:
+            raise ValueError("not one of these base commits: " + sha)
         if self._with_checks is None:
             self._with_checks = self._gh.commits_with_checks(self.shas)
         if sha not in self._with_checks:

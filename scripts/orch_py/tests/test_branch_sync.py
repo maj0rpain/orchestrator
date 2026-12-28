@@ -1644,11 +1644,10 @@ def test_the_base_moving_during_a_sync_uses_no_retry_and_waits_for_a_later_sync(
 STANDS = "the merges and base SHA are recorded"
 
 
-def stopped_at_a_retry(capsys, moved_on, seed, move, *argv):
+def stopped_at_a_retry(capsys, repo, seed, main_tip, move, *argv):
     """`orch.sh branch sync <argv>` whose first push <move> gets rejected and
     which pushes no more, the base merged and recorded: (exit, stdout,
     stderr)."""
-    repo, main_tip = moved_on
     moves = [move, lambda: None]
     stopped = sync_while(capsys, repo, seed, moves, *argv)
     assert len(moves) == 1
@@ -1658,12 +1657,12 @@ def stopped_at_a_retry(capsys, moved_on, seed, move, *argv):
 
 
 def test_a_conflict_at_a_retry_exits_3_leaving_its_merge_in_progress(moved_on, seed, capsys):
-    repo, _ = moved_on
+    repo, main_tip = moved_on
     tracking(repo)
     committed(repo.root, {"clash.txt": "ours\n"}, "clash: ours")
 
     assert stopped_at_a_retry(
-        capsys, moved_on, seed, lambda: advance(repo, "clash.txt", "theirs\n", FLOW)) == (
+        capsys, repo, seed, main_tip, lambda: advance(repo, "clash.txt", "theirs\n", FLOW)) == (
         3, "", copy_conflict())
     theirs = commit_of(repo.pusher)
     assert (commit_of(repo.root, "MERGE_HEAD"), remote_tip(repo)) == (theirs, theirs)
@@ -1671,11 +1670,11 @@ def test_a_conflict_at_a_retry_exits_3_leaving_its_merge_in_progress(moved_on, s
 
 def test_a_rewrite_found_at_a_retry_is_refused_never_pushing_the_dropped_commits_back(
         moved_on, seed, capsys):
-    repo, _ = moved_on
+    repo, main_tip = moved_on
     tracking(repo)
     dropped = commit_of(repo.root)
 
-    stopped = stopped_at_a_retry(capsys, moved_on, seed, lambda: replaced(repo, dropped))
+    stopped = stopped_at_a_retry(capsys, repo, seed, main_tip, lambda: replaced(repo, dropped))
 
     new = commit_of(repo.pusher)
     assert stopped == (1, "", rewrite_refusal(dropped, new, stands=STANDS))
@@ -1684,7 +1683,7 @@ def test_a_rewrite_found_at_a_retry_is_refused_never_pushing_the_dropped_commits
 
 def test_a_failed_fetch_of_the_branch_at_a_retry_names_the_push_s_failure_too(
         moved_on, seed, capsys):
-    repo, _ = moved_on
+    repo, main_tip = moved_on
     tracking(repo, "fork")
     fork = bare_of(repo, "fork")
 
@@ -1694,7 +1693,7 @@ def test_a_failed_fetch_of_the_branch_at_a_retry_names_the_push_s_failure_too(
         run_git(repo.root, "config", "remote.fork.pushurl", str(fork))
         unreachable(repo, "fork")
 
-    code, out, err = stopped_at_a_retry(capsys, moved_on, seed, move)
+    code, out, err = stopped_at_a_retry(capsys, repo, seed, main_tip, move)
 
     assert (code, out) == (4, "")
     # git pads the rejected ref's line to its table's width.
@@ -1719,7 +1718,7 @@ def test_a_retry_git_cannot_compare_the_branch_with_its_copy_for_names_the_rerun
     repo, _, main_tip = resolved_repo
     move = moved_and_failing(repo, monkeypatch, "commits_not_on", "HEAD")
 
-    assert stopped_at_a_retry(capsys, (repo, main_tip), seed, move, *argv) == (1, "", (
+    assert stopped_at_a_retry(capsys, repo, seed, main_tip, move, *argv) == (1, "", (
         "orch: git could not compare HEAD with %s - %s; rerun %s\n"
         % (COPY_REF, STANDS, " ".join(("orch.sh branch sync",) + argv))))
     assert remote_tip(repo) == commit_of(repo.pusher)
@@ -1727,11 +1726,11 @@ def test_a_retry_git_cannot_compare_the_branch_with_its_copy_for_names_the_rerun
 
 def test_a_fetched_tip_that_does_not_resolve_at_a_retry_names_the_push_s_failure_too(
         moved_on, seed, capsys, monkeypatch):
-    repo, _ = moved_on
+    repo, main_tip = moved_on
     tracking(repo)
     move = moved_and_failing(repo, monkeypatch, "resolve_commit", COPY_REF)
 
-    code, out, err = stopped_at_a_retry(capsys, moved_on, seed, move)
+    code, out, err = stopped_at_a_retry(capsys, repo, seed, main_tip, move)
 
     assert (code, out) == (1, "")
     # git pads the rejected ref's line to its table's width.
@@ -1743,14 +1742,14 @@ def test_a_fetched_tip_that_does_not_resolve_at_a_retry_names_the_push_s_failure
 
 def test_a_merge_git_could_not_start_at_a_retry_exits_1_keeping_what_was_merged(
         moved_on, seed, capsys, monkeypatch):
-    repo, _ = moved_on
+    repo, main_tip = moved_on
     tracking(repo)
 
     def move():
         advance(repo, "theirs.txt", "theirs\n", FLOW)
         only_fast_forwards(monkeypatch)
 
-    code, out, err = stopped_at_a_retry(capsys, moved_on, seed, move)
+    code, out, err = stopped_at_a_retry(capsys, repo, seed, main_tip, move)
 
     assert (code, out) == (1, "")
     assert err.endswith("\norch: git could not merge origin/%s into %s - %s; rerun orch.sh branch"
@@ -1761,14 +1760,14 @@ def test_a_merge_git_could_not_start_at_a_retry_exits_1_keeping_what_was_merged(
 
 def test_a_tree_made_dirty_before_a_retry_is_refused_keeping_what_was_merged(
         moved_on, seed, capsys):
-    repo, _ = moved_on
+    repo, main_tip = moved_on
     tracking(repo)
 
     def move():
         advance(repo, "theirs.txt", "theirs\n", FLOW)
         dirty(repo)
 
-    assert stopped_at_a_retry(capsys, moved_on, seed, move) == (1, "", (
+    assert stopped_at_a_retry(capsys, repo, seed, main_tip, move) == (1, "", (
         "orch: %s%s; rerun orch.sh branch sync\n" % (DIRTY, STANDS)))
     assert remote_tip(repo) == commit_of(repo.pusher)
 

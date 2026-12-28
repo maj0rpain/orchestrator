@@ -153,7 +153,17 @@ def test_a_listing_gives_the_names_in_the_folder_sorted(tmp_path):
         refusal_file(tmp_path, base=base).start(NOW, "a batch is tried again")
 
     assert record_names(str(tmp_path), "refusal file", "batch-refusal") == [
-        "develop", "main", "release%2F1"]
+        "develop", "main", "release/1"]
+
+
+def test_a_listed_name_handed_back_to_a_record_reaches_its_own_file(tmp_path):
+    refusal_file(tmp_path, base="release/1").start(NOW, "a batch is tried again")
+
+    [listed] = record_names(str(tmp_path), "refusal file", "batch-refusal")
+    assert refusal_file(tmp_path, base=listed).remove()
+
+    folder = tmp_path / ".orchestrator" / "autopilot" / "batch-refusal"
+    assert list(folder.iterdir()) == []
 
 
 def test_a_listing_of_no_folder_has_no_name(tmp_path, capsys):

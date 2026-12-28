@@ -38,7 +38,7 @@ drop of its lines older than a year; and the status file (orch.status_file) a
 tick writes at its start, after the merge queue's steps and at its end, with the
 needs-human issues read for it alone.
 
-Twenty-six departures. The settings and the arguments: (1) `run <issue>` reads
+Twenty-seven departures. The settings and the arguments: (1) `run <issue>` reads
 its issue in canonical form (canonical_number), so the messages and paths naming
 it give it without leading zeros, where bash kept them as written. (2) The gate
 `tick` and `watch` start with also checks the `rounds` and `budget` settings,
@@ -148,9 +148,11 @@ one from before the claim included. (26) A stop gives the reason of a captured
 Pickup step (settled), the path of a side checkout whose state cannot be read
 (flow_values), the reason the plan's Budget could not be recorded, the
 session log's path and a session's final reply each as one code span, where bash
-gave the reasons and the paths as they came and set the reply in asterisks. The
-departures of the modules these run through are named there: the Standing
-module's in orch/standing.py, those of Pickup's side checkout and the
+gave the reasons and the paths as they came and set the reply in asterisks. (27)
+The set-up `tick` and `tick --queue` share adds the clone's missing git exclude
+lines before either writes anything, dying where it cannot, where bash's tick
+added none. The departures of the modules these run through are named there: the
+Standing module's in orch/standing.py, those of Pickup's side checkout and the
 housekeeping's sweep in orch/side_checkout.py, and those of a gh failure's
 reason and of the gh adapter's reads in orch/gh.py.
 
@@ -209,7 +211,7 @@ from orch.flow_state import (flow_state_file, flow_state_get_many, require_state
 from orch.gh import (COMPLETED, LABEL_READ_LIMIT, POOL_NAMES, CandidateRow, ClaimRow, FlowRow,
                      GhFailed, OpenPr, Pool, StateRow, adapter_of, any_labels_phrase, claim_ref,
                      gh_die, gh_or_die, gh_reason, label_drifted, label_listed, pools_parse)
-from orch.git_helpers import config_scope_read_or_die
+from orch.git_helpers import config_scope_read_or_die, exclude_orch_dirs
 from orch.handoff import (AUTOPILOT_HEADING, HandoffRule, autopilot_block_values,
                           handoff_comment_missing, handoff_comment_post, handoff_report,
                           handoff_required, handoff_rule, recorded_issue, report_relay)
@@ -964,10 +966,10 @@ class Watch:
     path of the look record it checks for between two ticks, and the tick it
     holds, a full one or the queue's alone, None between them."""
 
-    def __init__(self, ap: Autopilot, wakeup: Wakeup, look_record: str) -> None:
+    def __init__(self, ap: Autopilot, wakeup: Wakeup, look_record_file: str) -> None:
         self.ap = ap
         self.wakeup = wakeup
-        self.look_record = look_record
+        self.look_record_file = look_record_file
         self.tick = None
 
     def until_stopped(self, every: int) -> None:
@@ -1010,7 +1012,7 @@ class Watch:
         record: anything else at its path, or a path that cannot be checked,
         counts as none, silently, since it costs only looks and a tick warns
         of a record it cannot write."""
-        if not os.path.isfile(self.look_record):
+        if not os.path.isfile(self.look_record_file):
             return False
         stops, status = self.tick_status("--queue")
         if status != 0:
@@ -1090,7 +1092,8 @@ def watch_verb(ap: Autopilot, every: int) -> int:
             main = ap.git.main_checkout()
             if main is None:
                 # A Ctrl-C reaches the read's git process too and fails the
-                # read, so a recorded stop is that failure's cause.
+                # read, so a recorded stop is that failure's cause. That is why
+                # main_checkout_or_die, which dies at once, is not called here.
                 if wakeup.sleep(0):
                     return 0
                 checkouts_unreadable()
@@ -2025,10 +2028,9 @@ def base_fails_warn(pr: OpenPr, held: str, base: BaseCi) -> None:
     warn("PR #%d: %s while %s" % (pr.number, held, base_failure(pr, base)))
 
 
-def ci_stop_step(detection: SyncDetection, detected: DetectedPr, detail: str) -> bool:
+def ci_stop_step(detection: SyncDetection, detected: DetectedPr, detail: str) -> None:
     """Makes the `ci` stop, which says <detail>, on the issue of <detected> over
-    its failing PR, in a ci_step of <detection>. False: the PR is not due for a
-    recovery sync, so a wait on those is over, whatever that step came to."""
+    its failing PR, in a ci_step of <detection>."""
     opening = OpeningStop("failure", STANDING_CI_PHASE, detail, detected.pr.head_oid)
 
     def stop() -> bool:
@@ -2036,7 +2038,6 @@ def ci_stop_step(detection: SyncDetection, detected: DetectedPr, detail: str) ->
         return False
 
     ci_step(detection, detected, "stop %s over its CI", stop)
-    return False
 
 
 def failing_pr_step(detection: SyncDetection, detected: DetectedPr,
@@ -2066,7 +2067,9 @@ def failing_pr_step(detection: SyncDetection, detected: DetectedPr,
     if not base_synced(git, base.tip, pr.head_oid, contains):
         return recovery_sync_step(detection, detected)
     if fix:
-        return ci_stop_step(detection, detected, fix_ci_stop_detail(pr, failed))
+        ci_stop_step(detection, detected, fix_ci_stop_detail(pr, failed))
+        # Not due for a recovery sync, so its wait for one is over, whatever the step came to.
+        return False
     pr_commits = base_commits_of(gh, base.commits, pr.number, pr.head_oid, contains, failed)
     commits_ci = base_commits_ci(base.commits, pr_commits)
     if commits_ci.word == VERDICT_FAILING:
@@ -2080,8 +2083,10 @@ def failing_pr_step(detection: SyncDetection, detected: DetectedPr,
         warn("PR #%d: its checks fail, and it waits while the CI of %s still runs at %s: %s"
              % (pr.number, pr.base, commits_ci.commit, ", ".join(commits_ci.checks)))
         return False
-    return ci_stop_step(detection, detected,
-                        ci_stop_detail(pr, base, pr_commits.tested_with, failed))
+    ci_stop_step(detection, detected,
+                 ci_stop_detail(pr, base, pr_commits.tested_with, failed))
+    # As above: not due for a recovery sync, whatever the step came to.
+    return False
 
 
 def done_pr_step(detection: SyncDetection, detected: DetectedPr) -> bool:
@@ -2615,7 +2620,8 @@ def status_file_of(ap: Autopilot, main: str, cap: int, slots: int) -> StatusFile
 def tick_verb(ap: Autopilot) -> int:
     """`autopilot tick`: one pass of the watcher, bash autopilot_tick, after
     the gate, ORCH_AUTOPILOT_TICK=1 set for all it starts, run from the main
-    checkout. In order: the GitHub limit pause check (while it holds the
+    checkout, the plugin's git exclude lines added before its first write
+    (tick_set_up). In order: the GitHub limit pause check (while it holds the
     tick ends there, making no GitHub call, not even closing merged PRs),
     the early-pause quota read, the read of the claims on origin that the held
     issues are taken from and the stale claims released from it, one read of
@@ -2708,8 +2714,10 @@ def tick_verb(ap: Autopilot) -> int:
 def tick_set_up(ap: Autopilot) -> Tuple[TickSettings, str]:
     """What tick and tick --queue start with: the gate, the
     ORCH_AUTOPILOT_TICK flag for all they start, the TickSettings read, so that
-    a bad value dies before any GitHub call, and the main checkout entered. Those
-    settings and the main checkout."""
+    a bad value dies before any GitHub call, the main checkout entered, and the
+    plugin's git exclude lines added (exclude_orch_dirs) before anything is
+    written there, as no init may have run in the clone. Those settings and the
+    main checkout."""
     gate(ap)
     # Exported to every child; the gh adapter's limit handling
     # reads it to record a GitHub limit the tick meets.
@@ -2725,6 +2733,7 @@ def tick_set_up(ap: Autopilot) -> Tuple[TickSettings, str]:
         os.chdir(main)
     except OSError:
         die("could not enter the main checkout " + main)
+    exclude_orch_dirs(ap.git)
     return settings, main
 
 
@@ -2735,7 +2744,8 @@ def queue_tick_verb(ap: Autopilot) -> int:
     finds the wait over or a base settled runs the queue part of a tick at once,
     and nothing else of one. The GitHub limit pause and the early pauses hold
     it (github_or_early_held), silently, with the record left as it is; a usage pause does
-    not. With no PR to look at and no base settled it makes no GitHub call. With anything to
+    not. With no PR to look at and no base settled it makes no GitHub call, and writes
+    nothing past the git exclude lines tick_set_up adds. With anything to
     look at it removes the record before it looks and, where anything is left to
     look at, writes it again as it ends, so one that dies leaves nothing to look
     at. A PR whose look failed, or started the queue part, is done with until the
