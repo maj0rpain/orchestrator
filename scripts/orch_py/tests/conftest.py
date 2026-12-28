@@ -1173,6 +1173,14 @@ def exclude_of(root):
     return root / ".git" / "info" / "exclude"
 
 
+def unwritable_exclude(root):
+    """exclude_of(<root>), not there yet, made a directory, which no one, root
+    included, can write: the stderr of a command refused over it."""
+    exclude_of(root).mkdir(parents=True)
+    return ("orch: cannot add .orchestrator/, .scratch/ to the git exclude file %s\n"
+            % exclude_of(root))
+
+
 def seed_common_dir(git, root):
     """<root>/.git, made when it is not there, as the common directory the
     FakeGit <git> answers for the checkout at <root>, whichever directory
@@ -2360,10 +2368,13 @@ def orch_review(seed, root, *argv, env=None, git=None, clock=None, gh=None, rela
     the checkout is handed as the relative root <root>'s name, the default
     FakeGit made at <root>'s parent, so only the adapter resolves it: a
     test moves the process elsewhere to tell the root as given from the
-    directory it resolves to."""
+    directory it resolves to. A FakeGit's common directory at <root>, handed
+    or not, is <root>/.git, made when it is not there."""
     env = CLAUDE if env is None else env
     if git is None:
         git = FakeGit(GITHUB_ORIGIN, toplevel=str(root.parent if relative else root))
+    if isinstance(git, FakeGit):
+        seed_common_dir(git, root)
     clock = FakeClock() if clock is None else clock
     if gh is None:
         gh = FakeGh(seed.store, env, pin=RepoPin(env, git), sleep=clock.sleep, now=clock)

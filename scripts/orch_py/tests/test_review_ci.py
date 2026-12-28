@@ -13,8 +13,9 @@ from __future__ import annotations
 import pytest
 
 from conftest import (CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, FakeClock,
-                      answered, committed, fake, git_repo, hold_flow, move_elsewhere,
-                      orch_review, pause_of, snapshot, wait_dir, waits)
+                      answered, committed, exclude_of, fake, git_repo, hold_flow,
+                      move_elsewhere, orch_review, pause_of, snapshot, unwritable_exclude,
+                      wait_dir, waits)
 from orch import review, wait
 from orch.ci import CiCall, Verdict, ci_classify, ci_ready_gate
 from orch.gh import Check
@@ -102,6 +103,26 @@ def test_each_verdict_prints_its_word_and_detail_lines_with_its_exit(flow, seed,
     seed.checks(7, "all", answer)
 
     assert answered(capsys, ci(flow, seed, env=CLAUDE)) == (code, out, "")
+
+
+# --- the git exclude ----------------------------------------------------------------
+
+
+def test_a_wait_excludes_the_plugin_s_directories(by_pr, seed):
+    seed.checks(7, "all", "green")
+
+    assert ci(by_pr, seed, "7") == 0
+
+    assert exclude_of(by_pr).read_text() == ".orchestrator/\n.scratch/\n"
+
+
+def test_an_exclude_file_that_cannot_be_written_refuses_a_wait_at_exit_2_making_no_wait_folder(
+        by_pr, seed, capsys):
+    seed.checks(7, "all", "green")
+    stderr = unwritable_exclude(by_pr)
+
+    assert answered(capsys, ci(by_pr, seed, "7")) == (2, "", stderr)
+    assert not wait_dir(by_pr).exists()
 
 
 # --- the required-then-counted widening ------------------------------------------
@@ -618,6 +639,7 @@ def test_a_knob_the_wait_cannot_read_is_refused_at_exit_2(flow, seed, capsys, kn
 
     assert answered(capsys, ci(flow, seed, env=knobs)) == (2, "", "orch: %s\n" % message)
     assert waits(flow) == []
+    assert not exclude_of(flow).exists()
 
 
 def test_a_grace_that_is_no_number_is_refused_under_no_wait(flow, seed, capsys):
@@ -744,6 +766,7 @@ def test_no_wait_makes_one_pass_writing_nothing(flow, seed, capsys, answer, code
                                clock=clock)) == (code, out, "")
     assert (snapshot(flow / ".orchestrator"), clock.slept) == (before, [])
     assert not wait_dir(flow).exists()
+    assert not exclude_of(flow).exists()
 
 
 def test_no_wait_prints_pending_inside_the_grace_without_waiting_it(flow, seed, capsys):

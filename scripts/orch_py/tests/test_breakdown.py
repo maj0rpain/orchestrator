@@ -29,7 +29,8 @@ from __future__ import annotations
 import pytest
 
 from conftest import (FOREIGN_BLOCKER, GH_502, exclude_of, git_repo, labels_doc,
-                      move_elsewhere, seed_common_dir, snapshot, unreadable, write_labels_doc)
+                      move_elsewhere, seed_common_dir, snapshot, unreadable, unwritable_exclude,
+                      write_labels_doc)
 from orch import breakdown
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -825,14 +826,12 @@ def test_publish_excludes_the_plugin_s_directories(root, spec, tmp_path, capsys,
 
 def test_an_exclude_file_that_cannot_be_written_stops_publish_before_any_write(
         root, spec, tmp_path, capsys):
-    exclude_of(root).mkdir(parents=True)
+    stderr = unwritable_exclude(root)
     before = snapshot(spec.store)
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
 
-    assert capsys.readouterr() == (
-        "", "orch: cannot add .orchestrator/, .scratch/ to the git exclude file %s\n"
-            % exclude_of(root))
+    assert capsys.readouterr() == ("", stderr)
     assert not (root / ".orchestrator").exists()
     assert snapshot(spec.store) == before
 

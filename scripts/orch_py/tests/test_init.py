@@ -109,7 +109,7 @@ def test_init_writes_initial_state_folders_and_git_exclude(
     }
     assert sorted(p.name for p in (root / ".orchestrator").iterdir()) == \
         ["handoff", "review", "state.json"]
-    assert (root / ".git" / "info" / "exclude").read_text() == ".orchestrator/\n.scratch/\n"
+    assert exclude_of(root).read_text() == ".orchestrator/\n.scratch/\n"
 
 
 def test_with_no_base_setting_the_seed_records_github_s_default_branch(root, seed, capsys):
@@ -494,7 +494,7 @@ def test_an_exclude_write_that_fails_dies_keeping_the_done_flow_s_archive(main, 
 
     assert capsys.readouterr() == (
         "", "orch: cannot add .orchestrator/, .scratch/ to the git exclude file"
-            " %s\n" % (main / ".git" / "info" / "exclude"))
+            " %s\n" % exclude_of(main))
     archive = archived(main, "first")
     assert archived_slug(archive) == "first"
     assert not state_json(main).exists()

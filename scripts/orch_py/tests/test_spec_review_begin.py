@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import (exclude_of, flow_state, orch_spec_review, refuse, refused_lines,
-                      reset_round_files, snapshot, state_json)
+                      reset_round_files, snapshot, state_json, unwritable_exclude)
 
 USAGE = "orch: usage: orch.sh spec-review begin <n> [--carry]\n"
 
@@ -252,14 +252,12 @@ def test_a_stranded_round_starts_over_with_a_warning_naming_what_landed(
 def test_an_exclude_file_that_cannot_be_written_stops_begin_before_the_warning_and_the_reset(
         root, capsys):
     seed_stranded(root)
-    exclude_of(root).mkdir(parents=True)
+    stderr = unwritable_exclude(root)
     before = snapshot(review_dir(root))
 
     assert begin(root, "14") == 1
 
-    assert capsys.readouterr() == (
-        "", "orch: cannot add .orchestrator/, .scratch/ to the git exclude file %s\n"
-            % exclude_of(root))
+    assert capsys.readouterr() == ("", stderr)
     assert snapshot(review_dir(root)) == before
 
 

@@ -1066,13 +1066,16 @@ orch.sh - deterministic operations for the orchestrator flow
                               says "orch: still running" on stderr and exits
                               75 - run it again; the 900 s total counts from
                               the first call, per PR and head commit, and is
-                              forgotten once an outcome is delivered.
+                              forgotten once an outcome is delivered. The
+                              waiting form first git-excludes .orchestrator/
+                              in the clone's shared info/exclude.
                               --no-wait makes one pass: it prints pending
                               where the waiting form would wait, never sleeps,
                               reads no total and writes no state, wait file
                               or guard; a GitHub rate limit prints
                               unreachable at once. A refusal (usage, knob,
-                              state or Repo) exits 2
+                              state, Repo or an exclude file that cannot be
+                              written) exits 2
   review base-ci              print what the base branch's CI says for the
                               flow's PR, in one look that never waits and
                               writes nothing: unreachable, with the reason;
@@ -1421,11 +1424,13 @@ orch.sh - deterministic operations for the orchestrator flow
   verification run <command>  run <command>, one shell command line, with
                               bash -c detached from this call, in a process
                               group of its own, so stopping the call stops
-                              nothing. Blocks ORCH_WAIT_BLOCK seconds
-                              (default 570; a value that is not a positive
-                              number is refused). Finished in time: prints
-                              the command's stdout and stderr whole and exits
-                              with its status; a command that itself exits 75
+                              nothing. First git-excludes .orchestrator/ in
+                              the clone's shared info/exclude. Blocks
+                              ORCH_WAIT_BLOCK seconds (default 570; a value
+                              that is not a positive number is refused).
+                              Finished in time: prints the command's stdout
+                              and stderr whole and exits with its status; a
+                              command that itself exits 75
                               is delivered as exit 1 with an orch: line
                               naming its real status. Still going: stdout
                               empty, stderr "orch: still running after <n>s -

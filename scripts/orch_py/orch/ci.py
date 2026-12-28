@@ -23,10 +23,11 @@ remains, then the counted ones - within one call, the required scope is asked
 no more once it has answered none after the grace; the total stored from the
 first call (orch/wait.py's StoredTotal, a provisional Guard before its key is known),
 each call blocking at most ORCH_WAIT_BLOCK seconds and exiting 75 while the
-wait is not over. `--no-wait` is one pass of it that writes nothing. The
-rate limits it meets go through the gh adapter's Limits, handed the open
-wait, or told the call never waits. ci_probe, one look over one scope, is
-what doctor's CI check reads.
+wait is not over. It adds the plugin's git exclude lines before its first
+write, as no init may have run in the clone. `--no-wait` is one pass of it
+that writes nothing. The rate limits it meets go through the gh adapter's
+Limits, handed the open wait, or told the call never waits. ci_probe, one look
+over one scope, is what doctor's CI check reads.
 
 It also holds the CI gate `pr ready` and `review ready` run before they
 mark a PR ready (ci_ready_gate), with the helpers under it - which checks count
@@ -45,6 +46,7 @@ from orch.common import (ORCH_DIR_NAME, die, is_number, lines_print, plain_numbe
                          require_poll_knobs, warn)
 from orch.flow_state import recorded_number
 from orch.gh import Check, CommitCheck, GhFailed, PrLook, gh_reason
+from orch.git_helpers import exclude_orch_dirs
 from orch.markdown import code_block, code_span
 from orch.wait import Guard, StoredTotal, still_running, wait_block
 
@@ -511,10 +513,13 @@ def ci_wait(call: CiCall, root: str, clock: Callable[[], float],
     ending as still running (75) while the wait is not over. The refs read
     runs before the wait's key is known, so a provisional guard stands in
     for it: a limit the block cannot hold ends the call as still running
-    with no total yet."""
+    with no total yet. The plugin's directories are git-excluded after the
+    knob checks, before that guard makes the wait folder; dies, exit 2, on a
+    knob or when they cannot be."""
     require_poll_knobs([(CI_GRACE[0], call.grace), (CI_TIMEOUT[0], call.timeout),
                         (CI_INTERVAL[0], call.interval)], 2)
     block = wait_block(call.env, 2)
+    exclude_orch_dirs(call.git, 2)
     orch_dir = "%s/%s" % (root, ORCH_DIR_NAME)
     guard = Guard.open(orch_dir, call.pr, block, clock, sleep, code=2)
     call.gh.limits.wait = guard

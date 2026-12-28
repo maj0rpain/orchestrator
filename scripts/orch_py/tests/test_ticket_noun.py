@@ -35,8 +35,8 @@ from conftest import (AUTOPILOT, CLAUDE, FOREIGN_BLOCKER, FOREIGN_LEFT_OUT, FORE
                       GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT,
                       CloseReasonsRecorded, died_of, exclude_of, fake, hold_flow, labels_doc,
                       no_worktrees, report_path, save_report, seed_common_dir, seed_foreign_12,
-                      snapshot,
-                      sub_issue_line, unreadable, write_labels_doc, wt_path)
+                      snapshot, sub_issue_line, unreadable, unwritable_exclude,
+                      write_labels_doc, wt_path)
 from orch import ticket
 from orch.cli import run_context
 from orch.git_fake import FakeGit
@@ -283,11 +283,10 @@ def test_report_save_excludes_the_plugin_s_directories(root, seed, capsys, repor
 def test_an_exclude_file_that_cannot_be_written_stops_report_save_before_any_write(
         root, seed, capsys, report):
     seed.offline()
-    exclude_of(root).mkdir(parents=True)
+    stderr = unwritable_exclude(root)
 
     assert died_of(capsys, lambda: orch_ticket(root, seed, "report", "save", "700", report)) == (
-        1, "", "orch: cannot add .orchestrator/, .scratch/ to the git exclude file %s\n"
-        % exclude_of(root))
+        1, "", stderr)
     assert not (root / ".orchestrator").exists()
 
 
