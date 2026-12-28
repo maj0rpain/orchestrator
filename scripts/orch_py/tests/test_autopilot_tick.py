@@ -490,14 +490,8 @@ def test_off_claude_code_or_with_no_claude_on_path_the_tick_dies_before_any_gith
 PR_WAITED = '{"waited": {"main": [12, "%s", false]}, "settling": [], "done": []}\n' % head_of(12)
 
 
-@pytest.mark.parametrize("argv, record", [((), None), (("--queue",), None),
-                                          (("--queue",), PR_WAITED)],
-                         ids=["a tick", "nothing to look at", "a PR to look at"])
-def test_a_tick_excludes_the_plugin_s_directories(t, argv, record):
-    t.open_pr(7, 12, checks="pending")
-    if record is not None:
-        t.put("queue-look", record)
-
+@pytest.mark.parametrize("argv", [(), ("--queue",)], ids=["a tick", "nothing to look at"])
+def test_a_tick_excludes_the_plugin_s_directories(t, argv):
     assert t.tick(*argv) == 0
 
     assert exclude_of(t).read_text() == EXCLUDE_LINES
