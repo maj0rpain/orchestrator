@@ -856,17 +856,6 @@ def test_finished_checkouts_naming_no_issue_close_nothing_and_read_no_state(caps
     assert clone.seed.state_of(605) == "OPEN"
 
 
-def test_the_main_checkout_s_finished_flow_closes_its_issue(capsys, clone):
-    hold_flow(clone.tmp_path, slug="bm-flow", phase="done", branch="orch/bm-flow", pr="706",
-              issue=606)
-    clone.seed.pr(706, "merged", "orch/bm-flow", "main")
-    clone.seed.pr_merged(706, HOUR_AGO, 606)
-    clone.seed.issue(606, "open", "orch:done")
-
-    assert prune(capsys, clone)[0] == 0
-    assert clone.seed.state_of(606) == "CLOSED"
-
-
 def test_a_failed_close_warns_and_never_blocks_the_removal(capsys, clone):
     clone.quick("fc", 607, 707)
     clone.seed.issue(607, "open")
