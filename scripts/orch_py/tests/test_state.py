@@ -125,36 +125,31 @@ def test_set_stores_a_value_its_key_takes_as_json(root, capsys, key, value, stor
     assert json.dumps(state_of(root)[key]) == stored
 
 
-@pytest.mark.parametrize("value", ["three", "3 ", "3.0", "0", "true", "12\n"],
-                         ids=["word", "trailing-space", "decimal", "zero", "true",
-                              "digits-and-newline"])
-def test_set_refuses_a_budget_that_is_no_number_of_1_or_more(root, capsys, value):
+# The shapes a refusal says a key wants.
+A_NUMBER = "a plain number of 1 or more, or null"
+A_BOOLEAN = "true or false"
+
+
+@pytest.mark.parametrize("key, value, shape", [
+    pytest.param("budget", "three", A_NUMBER, id="budget-word"),
+    pytest.param("budget", "3 ", A_NUMBER, id="budget-trailing-space"),
+    pytest.param("budget", "3.0", A_NUMBER, id="budget-decimal"),
+    pytest.param("budget", "0", A_NUMBER, id="budget-zero"),
+    pytest.param("budget", "true", A_NUMBER, id="budget-true"),
+    pytest.param("budget", "12\n", A_NUMBER, id="budget-digits-and-newline"),
+    pytest.param("issue", "#12", A_NUMBER, id="issue-hash"),
+    pytest.param("issue", "false", A_NUMBER, id="issue-false"),
+    pytest.param("issue", "0", A_NUMBER, id="issue-zero"),
+    pytest.param("issue", "", A_NUMBER, id="issue-empty"),
+    pytest.param("flake_rerun_used", "null", A_BOOLEAN, id="flake_rerun_used-null"),
+    pytest.param("flake_rerun_used", "1", A_BOOLEAN, id="flake_rerun_used-1"),
+    pytest.param("flake_rerun_used", "yes", A_BOOLEAN, id="flake_rerun_used-yes")])
+def test_set_refuses_a_value_its_key_does_not_take(root, capsys, key, value, shape):
     a_flow(root)
     before = state_json(root).read_text()
 
-    assert orch_state(capsys, root, "set", "budget", value) == (1, "", (
-        "orch: state set budget wants a plain number of 1 or more, or null, got: %s\n" % value))
-    assert state_json(root).read_text() == before
-
-
-@pytest.mark.parametrize("value", ["#12", "false", "0", ""],
-                         ids=["hash", "false", "zero", "empty"])
-def test_set_refuses_an_issue_that_is_no_number_of_1_or_more(root, capsys, value):
-    a_flow(root)
-    before = state_json(root).read_text()
-
-    assert orch_state(capsys, root, "set", "issue", value) == (1, "", (
-        "orch: state set issue wants a plain number of 1 or more, or null, got: %s\n" % value))
-    assert state_json(root).read_text() == before
-
-
-@pytest.mark.parametrize("value", ["null", "1", "yes"])
-def test_set_refuses_a_flake_rerun_used_that_is_no_boolean(root, capsys, value):
-    a_flow(root)
-    before = state_json(root).read_text()
-
-    assert orch_state(capsys, root, "set", "flake_rerun_used", value) == (
-        1, "", "orch: state set flake_rerun_used wants true or false, got: %s\n" % value)
+    assert orch_state(capsys, root, "set", key, value) == (
+        1, "", "orch: state set %s wants %s, got: %s\n" % (key, shape, value))
     assert state_json(root).read_text() == before
 
 

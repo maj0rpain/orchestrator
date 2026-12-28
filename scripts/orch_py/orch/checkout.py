@@ -164,8 +164,9 @@ class BoundCheckout:
         checkout when it is not absolute, its . and .. parts resolved. When
         that read fails (the pointer is missing, unreadable or names no
         folder holding a HEAD, or the path is no checkout's root, or the
-        adapter names no directory) it asks the bound adapter. None only
-        when git fails too."""
+        adapter names no directory) it asks the bound adapter. None when
+        the adapter answers none: when git fails, or prints anything but an
+        absolute path, as Git.absolute_git_dir states."""
         gitdir = None if self._directory is None else _pointer_gitdir(self._directory)
         return self.git.absolute_git_dir() if gitdir is None else gitdir
 

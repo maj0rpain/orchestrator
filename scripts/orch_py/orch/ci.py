@@ -123,7 +123,9 @@ VERDICT_PENDING = "pending"
 VERDICT_FAILING = "failing"
 VERDICT_UNREACHABLE = "unreachable"
 VERDICT_RUNNING = "running"
-# The words whose details name checks; those of the others are reasons or notes.
+# The words whose details name checks, though a base branch's verdict (`review
+# base-ci`) names the commit first, then its checks; the details of the other
+# words are reasons or notes.
 CHECK_NAMING_VERDICTS = (VERDICT_FAILING, VERDICT_RUNNING)
 
 
@@ -137,7 +139,8 @@ class Verdict(NamedTuple):
 
     def lines(self) -> List[str]:
         """The verdict as printed: its word, then each detail indented, a blank
-        one said in words (check_words) where the details name checks."""
+        one said in words (check_words) where the word is one of
+        CHECK_NAMING_VERDICTS."""
         details = list(self.details)
         if self.word in CHECK_NAMING_VERDICTS:
             details = [check_words(name) for name in self.details]
