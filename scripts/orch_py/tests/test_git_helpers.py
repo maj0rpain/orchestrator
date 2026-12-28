@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (FLAG_ECHOED, committed, common_dir_git, died_of, git_repo, worktree_add,
-                      write)
+from conftest import (FLAG_ECHOED, committed, common_dir_git, died_of, exclude_of, git_repo,
+                      worktree_add, write)
 from orch.git import Git
 from orch.git_fake import FakeGit
 from orch.git_helpers import exclude_line, exclude_missing
@@ -27,7 +27,7 @@ def test_the_exclude_writer_writes_the_clone_s_shared_exclude_file_from_any_chec
 
     exclude_line(["probe/"], Git())
 
-    assert (main / ".git" / "info" / "exclude").read_text().splitlines()[-1] == "probe/"
+    assert exclude_of(main).read_text().splitlines()[-1] == "probe/"
     assert not (main / ".git" / "worktrees" / "linked" / "info").exists()
 
 
@@ -60,7 +60,7 @@ def test_the_exclude_writer_refuses_and_writes_nothing_when_git_echoes_the_flag(
         clone, tmp_path, capsys, earlier_run):
     if earlier_run:
         leave_junk_file(clone)
-    exclude = clone / ".git" / "info" / "exclude"
+    exclude = exclude_of(clone)
     paths, excluded = sorted(clone.rglob("*")), exclude.read_text()
     old_git = common_dir_git(tmp_path, *FLAG_ECHOED)
 

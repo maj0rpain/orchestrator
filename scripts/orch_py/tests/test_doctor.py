@@ -19,9 +19,9 @@ from pathlib import Path
 import pytest
 
 from conftest import (API_LIMIT, GH_502, CountingGit, ReadCountingGit, SideCheckouts,
-                      comments_answer, died_of, exclude_orchestrator, git_repo, hold_flow,
-                      labels_doc, linked_worktree, opens_tally, read_only, record, run_git, sha_of,
-                      unreadable, write, write_files, write_labels_doc, wt_path)
+                      comments_answer, died_of, exclude_of, exclude_orchestrator, git_repo,
+                      hold_flow, labels_doc, linked_worktree, opens_tally, read_only, record,
+                      run_git, sha_of, unreadable, write, write_files, write_labels_doc, wt_path)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.cli import run_context
@@ -1048,7 +1048,7 @@ def test_with_no_common_directory_the_git_exclude_check_warns_that_every_line_is
 def test_running_the_git_exclude_remedy_clears_the_warning(capsys, seed, tmp_path):
     repo = tmp_path / "clone"
     git_repo(repo)
-    exclude = repo / ".git" / "info" / "exclude"
+    exclude = exclude_of(repo)
     exclude.write_text("secrets.env")
     git = checkout_git(tmp_path)
     git.seed("git_common_dir", answer=str(repo / ".git"))

@@ -14,7 +14,7 @@ import shutil
 import pytest
 
 from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, GH_502, GITHUB_ORIGIN, PINNED_CLOCK, archived,
-                      committed, done_flow, fake, git_repo, hold_flow, labels_doc,
+                      committed, done_flow, exclude_of, fake, git_repo, hold_flow, labels_doc,
                       orch_review_pass, outcome, refuse, run_git, side_checkout, snapshot,
                       state_json, worktree_add, write_labels_doc, wt_dir)
 from orch import init
@@ -110,7 +110,7 @@ def test_init_writes_initial_state_folders_and_git_exclude(
     }
     assert sorted(p.name for p in (root / ".orchestrator").iterdir()) == \
         ["handoff", "review", "state.json"]
-    assert (root / ".git" / "info" / "exclude").read_text() == ".orchestrator/\n.scratch/\n"
+    assert exclude_of(root).read_text() == ".orchestrator/\n.scratch/\n"
 
 
 def test_with_no_base_setting_the_seed_records_github_s_default_branch(root, seed, capsys):
@@ -398,10 +398,6 @@ def test_a_done_flow_with_a_rejected_issue_is_left_in_place(main, seed, capsys):
 # --- the git exclude, against real repositories --------------------------------
 
 
-def exclude_of(root):
-    return root / ".git" / "info" / "exclude"
-
-
 def test_the_plugin_s_directories_are_excluded_once_across_runs_and_review_pass_begin(
         fresh, seed, capsys):
     git = Git(cwd=str(fresh))
@@ -499,7 +495,7 @@ def test_an_exclude_write_that_fails_dies_keeping_the_done_flow_s_archive(main, 
 
     assert capsys.readouterr() == (
         "", "orch: cannot add .orchestrator/, .scratch/ to the git exclude file"
-            " %s\n" % (main / ".git" / "info" / "exclude"))
+            " %s\n" % exclude_of(main))
     archive = archived(main, "first")
     assert archived_slug(archive) == "first"
     assert not state_json(main).exists()

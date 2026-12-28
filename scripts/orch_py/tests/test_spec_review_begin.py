@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (flow_state, orch_spec_review, refuse, refused_lines, reset_round_files,
-                      snapshot, state_json)
+from conftest import (exclude_of, flow_state, orch_spec_review, refuse, refused_lines,
+                      reset_round_files, snapshot, state_json)
 
 USAGE = "orch: usage: orch.sh spec-review begin <n> [--carry]\n"
 
@@ -34,10 +34,6 @@ def seed_review(root):
 def left(root, n="14"):
     """What begin left in issue <n>'s directory beside its round token."""
     return reset_round_files(review_dir(root, n))
-
-
-def exclude_of(root):
-    return root / ".git" / "info" / "exclude"
 
 
 def begin(root, *args, env=None):

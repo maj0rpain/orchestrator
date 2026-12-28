@@ -400,6 +400,13 @@ def state_json(root):
     return root / ".orchestrator" / "state.json"
 
 
+def exclude_of(root):
+    """The git exclude file of the repository at <root>, a Path whose .git is a
+    directory: a main checkout's, never a linked worktree's, whose .git is a
+    file."""
+    return root / ".git" / "info" / "exclude"
+
+
 def flow_state(root, phase, issue, branch=None):
     """<root>'s state.json, written to record a flow at <phase> on <issue>
     and <branch>, each as a JSON value (None for null); its path."""
@@ -727,13 +734,20 @@ def wrapped_git(tmp_path, other_runs='exec "$REAL" "$@"', cwd=None):
 FLAG_ECHOED = ("--path-format=absolute", ".git")
 
 
+def flag_answering_git(tmp_path, flag, printed, cwd=None):
+    """wrapped_git's adapter in <cwd>, whose every run with <flag> among its
+    arguments prints the lines <printed> and exits 0; every other run is the
+    real git's."""
+    return wrapped_git(
+        tmp_path,
+        'case "$*" in *%s*) printf %%s \'%s\'; exit 0;; esac\n'
+        'exec "$REAL" "$@"' % (flag, lines(*printed)), cwd)[0]
+
+
 def common_dir_git(tmp_path, *printed, cwd=None):
     """wrapped_git's adapter in <cwd>, whose common-directory read prints the
     lines <printed> and exits 0; every other run is the real git's."""
-    return wrapped_git(
-        tmp_path,
-        'case "$*" in *--git-common-dir*) printf %%s \'%s\'; exit 0;; esac\n'
-        'exec "$REAL" "$@"' % lines(*printed), cwd)[0]
+    return flag_answering_git(tmp_path, "--git-common-dir", printed, cwd)
 
 
 def fixture_ssh(tmp_path, monkeypatch, script):
@@ -1170,7 +1184,7 @@ def git_identity(root):
 def exclude_orchestrator(root):
     """.orchestrator/ kept out of git status in the repository at <root>, as
     init's exclude keeps it."""
-    with open(str(root / ".git" / "info" / "exclude"), "a") as exclude:
+    with open(str(exclude_of(root)), "a") as exclude:
         exclude.write(".orchestrator/\n")
 
 
