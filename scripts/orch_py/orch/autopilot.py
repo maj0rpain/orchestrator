@@ -544,21 +544,22 @@ def start_verb(ap: Autopilot, issue: str, plan_file: str) -> int:
 
 
 def listed_verdict(triage, row: CandidateRow) -> str:
-    """The quick autopilot's verdict on the issue of the listed <row>:
-    verdict_from's answer. The row carries every field that needs, so nothing
-    is read from GitHub. <triage> names the repo's triage labels."""
+    """The quick autopilot's verdict on the issue of the listed <row>,
+    bash autopilot_verdict given a row: verdict_from's answer. The row carries
+    every field that needs, so nothing is read from GitHub. <triage> names the
+    repo's triage labels."""
     return verdict_from(triage, row.state, row.labels,
                         lambda: authorship_check(row.authorship), lambda: row.parent)
 
 
 def named_verdict(gh, triage, n: int, state_labels: Optional[Tuple[str, List[str]]]) -> str:
-    """The quick autopilot's verdict on issue #n, named by the caller: `skip
-    missing`, or else verdict_from's answer. <state_labels> is its state and
-    labels as already read, None where GitHub holds no issue of that number,
-    which is `missing`. Its authorship, then its parent, are read on their
-    own, each only once the exclusions before it let the issue through.
-    <triage> names the repo's triage labels. Writes nothing; dies on a failed
-    read."""
+    """The quick autopilot's verdict on issue #n, named by the caller,
+    bash autopilot_verdict given no row: `skip missing`, or else verdict_from's
+    answer. <state_labels> is its state and labels as already read, None where
+    GitHub holds no issue of that number, which is `missing`. Its authorship,
+    then its parent, are read on their own, each only once the exclusions
+    before it let the issue through. <triage> names the repo's triage labels.
+    Writes nothing; dies on a failed read."""
     if state_labels is None:
         return "skip missing"
     state, labels = state_labels
