@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.46
+
+Eight docstrings, a comment and a CONTRIBUTING entry say again what the code does (#7129). It bundles #7018, #7025, #7034, #7035, #7041, #7044, #7052 and #7074. The phase noun's docstring claims no exact count of departures from bash, and the review noun's lists the failed check with no name. Those of `Round.landed`, `BoundCheckout.git_dir`, `issue_api_id` and the tests' `post_checkout` helper cover the warning, the None answers, the callers and the hook's exit they left out or misstated. The comment on `CHECK_NAMING_VERDICTS`, and `Verdict.lines` beside it, allow for a base branch's verdict, which names the commit first. The signal-safe wait's docstring and its CONTRIBUTING entry name the autopilot watch's read of the main checkout. Only docstrings, a comment and a CONTRIBUTING entry change: nothing `orch.sh` does or prints changes.
+
 ## 7.15.45
 
 A number too long, or too large, to be what it stands for no longer ends a command, a watcher's session or the dashboard's page with a traceback (#7126). The shared number tests take at most 20 digits, so a longer number in a file or log the plugin keeps is read as a word is: a stored wait starts afresh, the side-checkout sweep passes over such an issue, `review begin` takes the default budget and refuses such an iteration with its usual message. A record's pid above 2147483647 names no process, and a verification run's status above 255 is delivered as exit 1. A session log's usage reset past the year 9999, or of 0 or less, is no reset, so the watcher pauses for an hour as for a limit that names none. The dashboard shows a weekly Claude usage only from 0% to 1000%, and an odd one in one log costs that reading alone, where it failed the page for every autopilot.
