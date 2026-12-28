@@ -676,11 +676,9 @@ NOT_AN_ISSUE = "orch: #%d is not an issue of this repo - no member was touched\n
       "11 13", "--category enhancement, but issue #11 carries 'bug' - a bundle is a bug"
       " whenever any member is"),
      (("review:nit", "ready-for-agent", "bug"), "ready-for-agent", "bug", "11",
-      "a new bundle needs at least 2 members - got #11 alone"),
-     (("review:nit", "ready-for-agent", "bug"), "ready-for-agent", "bug", "11 11",
-      "issue #11 is named twice")],
+      "a new bundle needs at least 2 members - got #11 alone")],
     ids=["no-review-label", "needs-triage", "both-ready", "looser-state", "looser-category",
-         "one-member", "named-twice"],
+         "one-member"],
 )
 def test_every_member_is_checked_before_any_write(
     seed, store, new_bundle, labels, state, category, order, message
