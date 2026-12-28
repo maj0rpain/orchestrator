@@ -544,23 +544,23 @@ def start_verb(ap: Autopilot, issue: str, plan_file: str) -> int:
 
 
 def verdict(gh, triage, n: int, row: Optional[CandidateRow],
-            named: Optional[Tuple[str, List[str]]]) -> str:
+            state_labels: Optional[Tuple[str, List[str]]]) -> str:
     """The quick autopilot's verdict on issue #n, bash autopilot_verdict:
     `eligible <none|move|override>` or `skip <reason>`, the first exclusion
     in the fixed order (missing, closed, untrusted, phase, wontfix,
     needs-info, ticket, untriaged-finding). A listed <row> carries every
     field the verdict reads, so it reads nothing. With no row the issue was
-    named, and <named> is its state and labels as already read, None where
-    GitHub holds no issue of that number, which is `missing`; its authorship,
+    named, and <state_labels> is its state and labels as already read, None
+    where GitHub holds no issue of that number, which is `missing`; its authorship,
     then its parent, are read on their own, each only once the exclusions
     before it let the issue through. <triage> names the repo's triage labels.
     Writes nothing; dies on a failed read."""
     if row is not None:
         return verdict_from(triage, row.state, row.labels,
                             lambda: authorship_check(row.authorship), lambda: row.parent)
-    if named is None:
+    if state_labels is None:
         return "skip missing"
-    state, labels = named
+    state, labels = state_labels
     return verdict_from(triage, state, labels, lambda: trust_read(gh, n),
                         lambda: gh_or_die("read issue #%d's parent" % n, gh.issue_parent, n))
 
