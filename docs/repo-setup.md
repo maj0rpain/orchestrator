@@ -135,7 +135,8 @@ it has none.
 
 ## What needs no setup
 
-- The git-exclude lines: `orch.sh init` writes them (see
+- The git-exclude lines: `orch.sh init`, and every other command that can be
+  the first to write under `.orchestrator/`, adds them (see
   `docs/how-it-works.md`).
 - The phase, category and bundle labels: created on first use (see
   `docs/how-it-works.md`).

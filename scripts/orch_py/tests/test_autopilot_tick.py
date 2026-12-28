@@ -1,5 +1,6 @@
 """`orch.sh autopilot tick`, its first half (its second half, ranking and
-Pickup, is test_autopilot_pickup.py's) - the GitHub limit pause check,
+Pickup, is test_autopilot_pickup.py's) - the git exclude lines it and
+`tick --queue` add before they write, the GitHub limit pause check,
 the early-pause quota read, the one read of the claims and the stale claims
 released from it, the one read of the done issues, the merged-PR close, the
 usage and early pauses, the hourly housekeeping and sync detection, and the
@@ -18,9 +19,9 @@ read of the done issues, the GitHub limit pause, contained stops, one read of
 the claims, the early GitHub pause, housekeeping's log prune and its sweep -
 save those with no bash original: the cases of orch.autopilot's departures from
 bash, among them the GitHub pause that cannot be read, another clone's claim
-under this hostname, the stale stop resumed from its record, and the approved PR
-given no sync request; and cases the Python suite added, among them the main
-checkout that cannot be read."""
+under this hostname, the stale stop resumed from its record, the approved PR
+given no sync request and the git exclude lines; and cases the Python suite
+added, among them the main checkout that cannot be read."""
 from __future__ import annotations
 
 import itertools
@@ -30,8 +31,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (API_LIMIT, PROC_START as START, LabelWritesGh, hold_flow, iso,
-                      main_checkout_lookups, marker_of, orch_autopilot, proc_add,
+from conftest import (API_LIMIT, EXCLUDE_LINES, PROC_START as START, LabelWritesGh, hold_flow,
+                      iso, main_checkout_lookups, marker_of, orch_autopilot, proc_add,
                       seed_full_label_page, unreadable)
 from orch import autopilot, liveness, standing
 from orch.base_ci import BASE_COMMITS
@@ -355,6 +356,12 @@ def unreadable_pause(t, monkeypatch, name, end=NOW + 600):
     return t.path(name)
 
 
+def exclude_of(t):
+    """The git exclude file in the common directory of the fixture <t>'s clone: its
+    Path."""
+    return Path(t.main) / "git-dir" / "info" / "exclude"
+
+
 def assert_untouched(t, issue=7):
     """Issue #<issue> has no stop and no new label, and no claim is held on
     it."""
@@ -457,6 +464,7 @@ def test_a_bad_setting_dies_before_any_github_call(t, capsys, name, value):
     assert t.tick() == 1
     assert "orchestrator.autopilot.%s is %s" % (name, value) in capsys.readouterr().err
     assert t.gh.claim_reads == 0
+    assert not exclude_of(t).exists()
 
 
 @pytest.mark.parametrize("host,path", [("junie", None), ("claude", "empty")],
@@ -473,6 +481,33 @@ def test_off_claude_code_or_with_no_claude_on_path_the_tick_dies_before_any_gith
         "orch: autopilot is Claude Code only (no headless-session fallback on this host;"
         " see docs/host-capabilities.md)\n")
     assert t.gh.claim_reads == 0
+    assert not exclude_of(t).exists()
+
+
+# --- the git exclude lines --------------------------------------------------------
+
+# A look record that has `tick --queue` look at PR #12.
+PR_WAITED = '{"waited": {"main": [12, "%s", false]}, "settling": [], "done": []}\n' % head_of(12)
+
+
+@pytest.mark.parametrize("argv", [(), ("--queue",)], ids=["a tick", "nothing to look at"])
+def test_a_tick_excludes_the_plugin_s_directories(t, argv):
+    assert t.tick(*argv) == 0
+
+    assert exclude_of(t).read_text() == EXCLUDE_LINES
+
+
+@pytest.mark.parametrize("argv", [(), ("--queue",)], ids=["a tick", "a queue tick"])
+def test_an_exclude_file_that_cannot_be_written_stops_the_tick_before_any_write(t, capsys, argv):
+    exclude_of(t).mkdir()
+    t.put("queue-look", PR_WAITED)
+
+    assert t.tick(*argv) == 1
+
+    assert capsys.readouterr() == (
+        "", "orch: cannot add .orchestrator/, .scratch/ to the git exclude file %s\n"
+            % exclude_of(t))
+    assert (t.text("status.json"), t.text("queue-look")) == (None, PR_WAITED)
 
 
 # --- the label check --------------------------------------------------------------

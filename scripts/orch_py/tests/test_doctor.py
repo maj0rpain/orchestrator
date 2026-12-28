@@ -18,10 +18,11 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (API_LIMIT, GH_502, CountingGit, ReadCountingGit, SideCheckouts,
-                      comments_answer, died_of, exclude_orchestrator, git_repo, hold_flow,
-                      labels_doc, linked_worktree, opens_tally, read_only, record, run_git, sha_of,
-                      unreadable, write, write_files, write_labels_doc, wt_path)
+from conftest import (API_LIMIT, EXCLUDE_LINES, GH_502, CountingGit, ReadCountingGit,
+                      SideCheckouts, comments_answer, died_of, exclude_of, exclude_orchestrator,
+                      git_repo, hold_flow, labels_doc, linked_worktree, opens_tally, read_only,
+                      record, run_git, sha_of, unreadable, write, write_files,
+                      write_labels_doc, wt_path)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.cli import run_context
@@ -40,7 +41,6 @@ TOOLS = ("git", "gh")
 # The plugin root a run reports from, under the HOME it runs with.
 HOME = "home"
 PLUGIN = "home/plugin"
-EXCLUDED = ".orchestrator/\n.scratch/\n"
 # A checkout's state file, below its root.
 STATE_JSON = ".orchestrator/state.json"
 
@@ -56,7 +56,7 @@ def stub_path(tmp_path, *names):
     return str(bin_dir)
 
 
-def checkout_git(tmp_path, origin=ORIGIN, origin_head=None, exclude=EXCLUDED,
+def checkout_git(tmp_path, origin=ORIGIN, origin_head=None, exclude=EXCLUDE_LINES,
                  git_class=FakeGit, **kwargs):
     """A <git_class> checkout at tmp_path, <origin> its origin remote (none when
     None) and origin/HEAD naming <origin_head>; main, develop and trunk are
@@ -1014,7 +1014,7 @@ EXCLUDE_TAIL = '; }>>"$(git rev-parse --git-common-dir)/info/exclude"'
 
 
 @pytest.mark.parametrize("exclude, lines", [
-    (EXCLUDED, ["ok    .orchestrator/, .scratch/ git-excluded"]),
+    (EXCLUDE_LINES, ["ok    .orchestrator/, .scratch/ git-excluded"]),
     (None, ["warn  .orchestrator/, .scratch/ not git-excluded - flow state and planning drafts"
             " would show as untracked.",
             INDENT + "{ echo; printf '%s\\n' '.orchestrator/' '.scratch/' " + EXCLUDE_TAIL]),
@@ -1048,7 +1048,7 @@ def test_with_no_common_directory_the_git_exclude_check_warns_that_every_line_is
 def test_running_the_git_exclude_remedy_clears_the_warning(capsys, seed, tmp_path):
     repo = tmp_path / "clone"
     git_repo(repo)
-    exclude = repo / ".git" / "info" / "exclude"
+    exclude = exclude_of(repo)
     exclude.write_text("secrets.env")
     git = checkout_git(tmp_path)
     git.seed("git_common_dir", answer=str(repo / ".git"))
@@ -1058,7 +1058,7 @@ def test_running_the_git_exclude_remedy_clears_the_warning(capsys, seed, tmp_pat
     subprocess.run(["bash", "-c", remedy], cwd=str(repo), check=True)
     run = orch_doctor(capsys, seed, tmp_path, "--env", git=git)
 
-    assert exclude.read_text() == "secrets.env\n.orchestrator/\n.scratch/\n"
+    assert exclude.read_text() == "secrets.env\n" + EXCLUDE_LINES
     assert "ok    .orchestrator/, .scratch/ git-excluded\n" in run.out
 
 
