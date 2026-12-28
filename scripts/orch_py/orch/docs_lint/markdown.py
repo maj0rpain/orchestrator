@@ -8,7 +8,8 @@ read. An empty file was read. A rule's docstring speaks of a failed read only
 where the rule departs from this or fixes a place for the line.
 
 The judged readers give a rule that answer. judge_files judges each file on its
-own. judge_together judges files compared with each other. matched_findings
+own, and a rule it fits calls read_file as well for what it needs from another
+file. judge_together judges files compared with each other. matched_findings
 greps a file list through matching_lines, and passes over a path that is no
 file on disk. A rule none of those fits calls read_file, which tells the three
 cases apart, and words the first two with not_read_finding.
@@ -138,7 +139,8 @@ def read_file(root: str, path: str,
     """What <reader> reads of the file <path>, relative to <root>, an empty
     file's no lines included; or the NotRead saying which of missing and
     unread the file is. <reader> is any per-file reader that answers None
-    for a failed read. A rule judge_files fits calls that instead."""
+    for a failed read. A rule judge_files fits calls that instead for the
+    files it judges, and calls this for what it needs from another file."""
     full = root + "/" + path
     if not os.path.isfile(full):
         return NotRead.MISSING
@@ -167,9 +169,10 @@ def judge_files(root: str, paths: Iterable[str], what: str,
     rule judges, for one <reader> cannot read; else the lines
     <judge>(path, value) returns, value being what <reader> read (read_file).
     With <missing_first> every missing line comes before the other files'
-    lines. <judge> keeps nothing from one file for the next: what a rule needs
-    from another file it reads outside <judge>, through read_file, or <judge>
-    passes what it was given straight to the check that needs it."""
+    lines. <judge> keeps nothing from one file for the next. It may itself read
+    a file that the file it judges names or sits beside; any other file the
+    rule needs is read outside <judge>, through read_file, or <judge> passes
+    what it was given straight to the check that needs it."""
     first: List[str] = []
     found: List[str] = []
     for path in paths:

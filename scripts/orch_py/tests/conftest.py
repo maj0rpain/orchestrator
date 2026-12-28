@@ -1659,10 +1659,10 @@ def fail_every_lock(monkeypatch):
 
 def linked_worktree(tmp_path, path, marker=None):
     """A linked worktree of the clone at <path>, a Path: its git pointer
-    naming a git folder under tmp_path/git-dir/worktrees that holds a HEAD
+    naming a git folder under tmp_path/.git/worktrees that holds a HEAD
     and, where <marker> is given, the side-checkout ownership marker holding
     it, its name the path's below tmp_path. Its path, as a str."""
-    gitdir = tmp_path / "git-dir" / "worktrees" / "-".join(path.relative_to(tmp_path).parts)
+    gitdir = tmp_path / ".git" / "worktrees" / "-".join(path.relative_to(tmp_path).parts)
     gitdir.mkdir(parents=True)
     (gitdir / "HEAD").write_text("ref: refs/heads/x\n")
     if marker is not None:

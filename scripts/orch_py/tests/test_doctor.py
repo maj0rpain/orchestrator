@@ -21,8 +21,8 @@ import pytest
 from conftest import (API_LIMIT, EXCLUDE_LINES, GH_502, CountingGit, ReadCountingGit,
                       SideCheckouts, comments_answer, died_of, exclude_of, exclude_orchestrator,
                       git_repo, hold_flow, labels_doc, linked_worktree, opens_tally, read_only,
-                      record, run_git, sha_of, unreadable, write, write_files,
-                      write_labels_doc, wt_path)
+                      record, run_git, seed_common_dir, sha_of, unreadable, write,
+                      write_files, write_labels_doc, wt_path)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.cli import run_context
@@ -60,7 +60,7 @@ def checkout_git(tmp_path, origin=ORIGIN, origin_head=None, exclude=EXCLUDE_LINE
                  git_class=FakeGit, **kwargs):
     """A <git_class> checkout at tmp_path, <origin> its origin remote (none when
     None) and origin/HEAD naming <origin_head>; main, develop and trunk are
-    branch names. Its common directory is tmp_path/git-dir, its info/exclude
+    branch names. Its common directory is tmp_path/.git, its info/exclude
     holding <exclude> (none when None); <kwargs> go to <git_class>. Its working
     tree is clean, and it is the clone's one worktree."""
     git = git_class(remotes={} if origin is None else {"origin": origin}, toplevel=str(tmp_path),
@@ -68,11 +68,10 @@ def checkout_git(tmp_path, origin=ORIGIN, origin_head=None, exclude=EXCLUDE_LINE
     for name in ("main", "develop", "trunk"):
         git.seed("is_branch_name", name, answer=True)
     git.seed("origin_head_branch", answer=origin_head)
-    common = tmp_path / "git-dir"
-    (common / "info").mkdir(parents=True, exist_ok=True)
+    seed_common_dir(git, tmp_path)
+    exclude_of(tmp_path).parent.mkdir(exist_ok=True)
     if exclude is not None:
-        (common / "info" / "exclude").write_text(exclude)
-    git.seed("git_common_dir", answer=str(common))
+        exclude_of(tmp_path).write_text(exclude)
     git.at(str(tmp_path)).seed("dirty_paths", answer=[])
     git.seed("worktree_list", answer=[Worktree(str(tmp_path), "main")])
     return git

@@ -676,16 +676,6 @@ def test_every_member_is_checked_before_any_write(
     assert snapshot(store) == before
 
 
-def test_a_closed_member_is_refused(seed, store, new_bundle):
-    triaged(seed, 11, *MEMBER_11)
-    triaged(seed, 13, "review:nit", "ready-for-agent", "bug", state="closed")
-    before = snapshot(store)
-
-    assert new_bundle("ready-for-agent", "bug", "11", "13") == (
-        1, "", "orch: issue #13 is not open - a bundle takes open filed findings only\n")
-    assert snapshot(store) == before
-
-
 def test_a_member_with_no_ready_label_is_sent_to_finding_triage_as_the_host_names_it(
     orch, seed, store, new_bundle
 ):
@@ -721,21 +711,16 @@ def test_a_member_named_twice_is_refused_before_the_members_are_read(seed, store
     assert snapshot(store) == before
 
 
-# A member that is no issue of the repo - no such number, or a PR's, open or
-# closed: the state of the PR of that number, None where there is none.
-NO_ISSUE = pytest.mark.parametrize("pr_state", [None, "open", "closed"],
-                                   ids=["missing", "open-pr", "closed-pr"])
-
-
 def no_issue(seed, n, pr_state):
-    """#n as NO_ISSUE's <pr_state> has it: a PR carrying a member's labels,
-    or nothing at all."""
+    """#n as no issue of the repo: a PR carrying a member's labels, or nothing
+    at all. <pr_state> is the state of the PR of that number, None where there
+    is none."""
     if pr_state is not None:
         triaged(seed, n, *MEMBER_11, state=pr_state)
         seed.pull(n)
 
 
-@NO_ISSUE
+@pytest.mark.parametrize("pr_state", [None, "open"], ids=["missing", "open-pr"])
 def test_a_member_that_is_no_issue_of_the_repo_is_refused(seed, store, new_bundle, pr_state):
     triaged(seed, 11, *MEMBER_11)
     no_issue(seed, 99, pr_state)
@@ -1080,7 +1065,10 @@ def test_into_dies_on_a_read_gh_fails_saying_no_member_was_touched(
     assert seed.settled() == before
 
 
-@NO_ISSUE
+# The closed PR is a row here alone: the skip of a member already closed into
+# the bundle could swallow it.
+@pytest.mark.parametrize("pr_state", [None, "open", "closed"],
+                         ids=["missing", "open-pr", "closed-pr"])
 def test_into_refuses_a_member_that_is_no_issue_of_the_repo(
         orch, seed, store, open_bundle, pr_state):
     no_issue(seed, 99, pr_state)
