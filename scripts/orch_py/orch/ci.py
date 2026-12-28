@@ -91,7 +91,7 @@ def linked_job(link: str) -> str:
 
 
 # What a check whose name is empty or only whitespace is called in a comment, an
-# issue or printed output.
+# issue, printed output or the dashboard.
 NAMELESS_CHECK = "a check with no name"
 
 
