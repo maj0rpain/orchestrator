@@ -167,7 +167,9 @@ def judge_files(root: str, paths: Iterable[str], what: str,
     rule judges, for one <reader> cannot read; else the lines
     <judge>(path, value) returns, value being what <reader> read (read_file).
     With <missing_first> every missing line comes before the other files'
-    lines."""
+    lines. <judge> keeps nothing from one file for the next: what a rule needs
+    from another file it reads outside <judge>, through read_file, or <judge>
+    passes what it was given straight to the check that needs it."""
     first: List[str] = []
     found: List[str] = []
     for path in paths:

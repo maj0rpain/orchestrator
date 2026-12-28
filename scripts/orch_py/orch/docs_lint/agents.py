@@ -351,14 +351,12 @@ def scan_agent_frontmatter(root: str) -> List[str]:
     unreadable one gives its own unread line alone, and a missing one its
     missing line, first, when either has a list to compare."""
     implementer = read_file(root, IMPLEMENTER)
-    listing_copies: List[str] = []
 
     def judge(path: str, lines: List[str]) -> List[str]:
         found = _frontmatter_faults(path, lines)
         tools = first_line(lines, "tools:")
         if path not in IMPLEMENTER_COPIES or tools is None:
             return found
-        listing_copies.append(path)
         if (not isinstance(implementer, NotRead)
                 and tools != (first_line(implementer, "tools:") or "")):
             found.append(path + ": tools: is not the implementer's")
@@ -366,7 +364,11 @@ def scan_agent_frontmatter(root: str) -> List[str]:
 
     paths = [relative(root, path) for path in agent_files(root)]
     found = judge_files(root, paths, "its name: and tools: lines", judge)
-    if implementer is NotRead.MISSING and listing_copies:
+    if implementer is not NotRead.MISSING:
+        return found
+    copies = [read_file(root, path) for path in IMPLEMENTER_COPIES]
+    if any(not isinstance(copy, NotRead) and first_line(copy, "tools:") is not None
+           for copy in copies):
         return [missing_finding(IMPLEMENTER)] + found
     return found
 
