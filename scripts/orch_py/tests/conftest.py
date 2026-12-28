@@ -2066,6 +2066,23 @@ class CountingGh(FakeGh):
         return super().repo_default_branch(repo)
 
 
+class StateReadsGh(FakeGh):
+    """The gh fake, adding each read of state and labels to <reads>: the list
+    of numbers a many-issue read is handed, the number a single-issue one is."""
+
+    def __init__(self, *args, reads, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.reads = reads
+
+    def issues_state_labels(self, numbers):
+        self.reads.append(list(numbers))
+        return super().issues_state_labels(numbers)
+
+    def issue_state_labels(self, n):
+        self.reads.append(n)
+        return super().issue_state_labels(n)
+
+
 class CloseRaising(FakeGh):
     """The gh fake on <seed>'s store, whose close of issue <n> alone raises
     <error>."""
