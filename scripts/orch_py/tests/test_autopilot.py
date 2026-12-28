@@ -629,25 +629,32 @@ def test_start_on_a_failed_blocker_read_is_refused_writing_nothing(
 
 class OpenListingCountingGh(FakeGh):
     """The gh fake, counting its open-issue listings and its per-issue
-    state-and-labels, authorship, parent and blocker reads."""
+    state-and-labels, authorship, parent and blocker reads, and keeping the
+    numbers each many-issue state-and-labels read is handed, in <asked>."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.listings = 0
+        self.asked = []
         self.issue_reads = 0
         self.authorship_reads = 0
         self.parent_reads = 0
         self.blocker_reads = 0
 
     def reads(self):
-        """The listings, then the state-and-labels, authorship, parent and
-        blocker reads, counted so far."""
-        return (self.listings, self.issue_reads, self.authorship_reads, self.parent_reads,
-                self.blocker_reads)
+        """The listings, then the many-issue and the single-issue
+        state-and-labels, authorship, parent and blocker reads, counted so
+        far."""
+        return (self.listings, len(self.asked), self.issue_reads, self.authorship_reads,
+                self.parent_reads, self.blocker_reads)
 
     def issues_open_candidate_rows(self):
         self.listings += 1
         return super().issues_open_candidate_rows()
+
+    def issues_state_labels(self, numbers):
+        self.asked.append(list(numbers))
+        return super().issues_state_labels(numbers)
 
     def issue_state_labels(self, n):
         self.issue_reads += 1
@@ -734,7 +741,7 @@ def test_all_walks_the_open_issues_oldest_first_in_one_listing(
         "13 skip phase spec\n"
         "14 eligible move\n"
         "15 eligible none\n", ""))
-    assert gh.reads() == (1, 0, 0, 0, 0)
+    assert gh.reads() == (1, 0, 0, 0, 0, 0)
     assert snapshot(store) == before
 
 
@@ -753,15 +760,39 @@ def test_limit_keeps_the_first_k_eligible_lines_skips_not_counted(
         "8 skip untriaged-finding\n"
         "9 skip untriaged-finding\n"
         "10 eligible override\n", ""))
-    assert gh.reads() == (1, 0, 0, 0, 0)
+    assert gh.reads() == (1, 0, 0, 0, 0, 0)
 
 
-def test_named_issues_each_keep_their_own_reads(root, seed, capsys, pool):
+def test_named_issues_share_one_state_read_each_keeping_its_other_reads(
+        root, seed, capsys, pool):
     gh = OpenListingCountingGh(seed.store, CLAUDE, sleep=lambda _: None)
 
-    assert (candidates(seed, root, CLAUDE, "1", "99", gh=gh), capsys.readouterr()) == (0, (
-        "1 eligible none\n99 skip missing\n", ""))
-    assert gh.reads() == (0, 2, 1, 1, 1)
+    assert (candidates(seed, root, CLAUDE, "7", "1", "99", "11", "4", gh=gh),
+            capsys.readouterr()) == (0, (
+                "7 skip ticket #1\n"
+                "1 eligible none\n"
+                "99 skip missing\n"
+                "11 skip closed\n"
+                "4 skip phase review\n", ""))
+    assert gh.reads() == (0, 1, 0, 3, 2, 1)
+
+
+def test_a_pr_s_number_is_missing_beside_the_other_issues_lines(root, seed, capsys, pool):
+    seed.issue(16, "open", "ready-for-agent")
+    seed.pull(16)
+
+    assert (candidates(seed, root, CLAUDE, "1", "16", "99", "3"), capsys.readouterr()) == (0, (
+        "1 eligible none\n16 skip missing\n99 skip missing\n3 eligible override\n", ""))
+
+
+def test_a_number_named_twice_is_asked_for_once_and_printed_each_time(root, seed, capsys, pool):
+    gh = OpenListingCountingGh(seed.store, CLAUDE, sleep=lambda _: None)
+
+    assert (candidates(seed, root, CLAUDE, "3", "1", "03", "3", gh=gh),
+            capsys.readouterr()) == (0, (
+                "3 eligible override\n1 eligible none\n"
+                "3 eligible override\n3 eligible override\n", ""))
+    assert gh.asked == [[3, 1]]
 
 
 @pytest.mark.parametrize("args", [["1", "2", "3", "4", "5", "6"], ["--all"], ["--limit", "5"]],
@@ -816,11 +847,12 @@ def test_a_usage_error_is_refused_reading_nothing(root, seed, store, capsys, poo
 
     assert (candidates(seed, root, CLAUDE, *args, gh=gh), capsys.readouterr()) == (
         1, ("", "orch: %s\n" % message))
-    assert gh.reads() == (0, 0, 0, 0, 0)
+    assert gh.reads() == (0, 0, 0, 0, 0, 0)
 
 
 @pytest.mark.parametrize("operation,args,message", [
-    ("adapter_issue_state_labels", ["1", "2"], "could not read issue #1: HTTP 502: Bad Gateway"),
+    ("adapter_issues_state_labels", ["1", "2"],
+     "gh could not read the state and labels of the named issues: HTTP 502: Bad Gateway"),
     ("adapter_issue_authorship", ["1"],
      "could not check the trust of issue #1: HTTP 502: Bad Gateway"),
     ("adapter_issues_open_candidate_rows", ["--all"],
@@ -828,7 +860,7 @@ def test_a_usage_error_is_refused_reading_nothing(root, seed, store, capsys, poo
     ("adapter_issue_parent", ["5", "2"], "gh could not read issue #2's parent: HTTP 502: Bad Gateway"),
     ("adapter_issue_blockers", ["5", "2"],
      "gh could not read the blockers of issue #2: HTTP 502: Bad Gateway"),
-], ids=["issue read", "trust read", "listing", "parent read after an earlier verdict",
+], ids=["state and labels read", "trust read", "listing", "parent read after an earlier verdict",
         "blocker read after an earlier verdict"])
 def test_a_failed_read_dies_printing_no_partial_list(root, seed, capsys, pool,
                                                       operation, args, message):
