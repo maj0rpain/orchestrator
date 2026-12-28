@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.45
+
+A number too long, or too large, to be what it stands for no longer ends a command, a watcher's session or the dashboard's page with a traceback (#7126). The shared number tests take at most 20 digits, so a longer number in a file or log the plugin keeps is read as a word is: a stored wait starts afresh, the side-checkout sweep passes over such an issue, `review begin` takes the default budget and refuses such an iteration with its usual message. A record's pid above 2147483647 names no process, and a verification run's status above 255 is delivered as exit 1. A session log's usage reset past the year 9999, or of 0 or less, is no reset, so the watcher pauses for an hour as for a limit that names none. The dashboard shows a weekly Claude usage only from 0% to 1000%, and an odd one in one log costs that reading alone, where it failed the page for every autopilot.
+
 ## 7.15.44
 
 The form of a [HOST/]OWNER/REPO name has one definition, `REPO_NAME_PATTERN` in the repo module (`repo`), which the autopilot container's `REPO` check and the dashboard's links both use (#7108). The container module spelled the same form a second time, so a change to one could miss the other. Nothing changes for users: the container accepts and refuses the same `REPO` values with the same messages, and the dashboard links the same names.
