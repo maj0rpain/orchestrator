@@ -15,7 +15,7 @@ import time
 from typing import Any, List, NamedTuple, Optional, Tuple
 
 from orch.autopilot_session import logged_reset
-from orch.common import is_json_number, lines_of, read_raw, warn
+from orch.common import is_json_number, json_int, lines_of, read_raw, warn
 from orch.jq import jq_alternative
 
 # The text of Claude Code's usage-limit message, with its reset time when it
@@ -202,7 +202,7 @@ def session_log_read(path: str, now: float) -> SessionLog:
     plain: List[str] = []
     for line in lines_of(text):
         try:
-            event = json.loads(line)
+            event = json.loads(line, parse_int=json_int)
         except (ValueError, RecursionError):
             # A line nested too deep is a RecursionError.
             plain.append(line)

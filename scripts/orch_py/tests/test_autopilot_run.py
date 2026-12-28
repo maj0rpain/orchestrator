@@ -803,13 +803,14 @@ def rejecting(resets):
     ndjson_with("Claude AI usage limit reached|" + "9" * 5000),
     ndjson_with("Claude AI usage limit reached|0"),
     rejecting("9" * 20),
+    rejecting("9" * 5000),
     rejecting("1e999"),
     rejecting("NaN"),
     rejecting("253402300800"),
     rejecting("0"),
     rejecting("true"),
-], ids=["text-5000-digits", "text-0", "20-digits", "1e999", "nan", "past-the-year-9999", "0",
-        "boolean"])
+], ids=["text-5000-digits", "text-0", "20-digits", "5000-digits", "1e999", "nan",
+        "past-the-year-9999", "0", "boolean"])
 def test_a_limit_with_an_impossible_reset_names_none_and_pauses_for_an_hour(w, log):
     assert ended(w, log) == 0
 

@@ -800,6 +800,14 @@ def test_a_reading_that_tells_no_reset_still_tells_the_use(machine, resets):
     assert machine.data()["usage"] == {"percent": 30, "resets_at": None, "age": 0}
 
 
+def test_a_reset_of_5000_digits_still_tells_the_use(machine):
+    # Written as text: json.dumps refuses so long an integer.
+    event = json.dumps(limits(0.3, NOW, resets="RESETS")).replace('"RESETS"', "9" * 5000)
+    machine.log_put("shop", LOG, event.encode())
+
+    assert machine.data()["usage"] == {"percent": 30, "resets_at": None, "age": 0}
+
+
 def test_a_log_is_read_again_only_once_it_has_changed(machine):
     machine.status("shop", running=[running(7)])
     machine.log_put("shop", LOG, limits(0.1, NOW), said(text("old")))

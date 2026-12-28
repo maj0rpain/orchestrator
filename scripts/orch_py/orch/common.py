@@ -20,7 +20,9 @@ every run:
   verb reads its knobs with;
 - the line helpers: without_cr, first_line, lines_of, byte_lines and
   join_lines (awk's records read and printed), and list_join;
-- the tolerant JSON read: json_object, a text's object or an empty one;
+- the tolerant JSON reads: json_int, the integer reader that keeps one
+  over-long integer from costing the whole text, and json_object, a text's
+  object or an empty one;
 - the file reads: read_text (as bash's $(<file) gives it), read_raw,
   read_bytes, read_bytes_opt, file_lines and nonempty_file, the dying reads
   read_or_die, read_existing_or_die, read_text_or_die, file_or_die,
@@ -410,15 +412,25 @@ def lines_of(text: str) -> List[str]:
     return lines
 
 
+def json_int(text: str) -> Union[int, float]:
+    """The JSON integer <text>, for json.loads's parse_int: a float, an
+    infinity where it is too large for one, when it has more digits than a
+    plain number (int_as_test_reads). int refuses an integer of more than 4300
+    digits, which would fail the whole text it stands in."""
+    value = int_as_test_reads(text)
+    return float(text) if value is None else value
+
+
 def json_object(text: str) -> Dict[str, Any]:
-    """The JSON object <text> holds; an empty one where it holds none, a text
-    cut short or nested too deep among them."""
+    """The JSON object <text> holds, its integers as json_int reads them; an
+    empty one where it holds none, a text cut short or nested too deep among
+    them."""
     # Deferred: the hooks load this module on every call, most of which read
     # no JSON.
     import json
 
     try:
-        value = json.loads(text)
+        value = json.loads(text, parse_int=json_int)
     except (ValueError, RecursionError):
         # A text nested too deep is a RecursionError.
         return {}
