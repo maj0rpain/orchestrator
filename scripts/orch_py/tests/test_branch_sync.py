@@ -20,7 +20,7 @@ import pytest
 
 from conftest import (CUT_OFF, CountingGit, InterceptingGit, RealGit, advance_remote, base_sha_of,
                       commit_of, committed, copied_origin, exclude_orchestrator, fake,
-                      git_identity, git_of, hold_flow, maintenance_off, on_remote_tip,
+                      git_identity, git_of, hold_flow, loose_tip, maintenance_off, on_remote_tip,
                       orch_branch_from_elsewhere, origin_main_clone, outcome, record_base,
                       run_git, run_git_failing, state_json, tip, unanswered_push, write)
 from orch import branch as module
@@ -193,7 +193,11 @@ def remote_tip(repo, branch=FLOW, remote="origin"):
     """The tip of <branch> on <remote>; "" when it has none. Read from the
     remote's bare repository by its path, so it still answers once a test has
     broken the checkout's URL for <remote>."""
-    listed = run_git(repo.root, "ls-remote", str(bare_of(repo, remote)), "refs/heads/" + branch)
+    bare = bare_of(repo, remote)
+    sha = loose_tip(bare, branch)
+    if sha is not None:
+        return sha
+    listed = run_git(repo.root, "ls-remote", str(bare), "refs/heads/" + branch)
     return listed.split("\t")[0]
 
 

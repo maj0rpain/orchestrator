@@ -20,7 +20,7 @@ import pytest
 from conftest import (CUT_OFF, InterceptingGit, advance_remote, base_sha_of,
                       before_first_call, commit_of, committed, copied_origin,
                       exclude_orchestrator, git_identity, git_of, hold_flow, iso,
-                      maintenance_off, mark_side, orch_autopilot, origin_main_clone,
+                      loose_tip, maintenance_off, mark_side, orch_autopilot, origin_main_clone,
                       record_base, relink_worktrees, run_git, unanswered_push, worktree_add)
 from orch import branch
 from orch.branch_record import branch_record
@@ -106,6 +106,9 @@ def late(head):
 
 def tip_of(origin, branch):
     """The tip of <branch> in the repository at <origin>."""
+    sha = loose_tip(origin, branch)
+    if sha is not None:
+        return sha
     return git_of(origin, "rev-parse", "refs/heads/" + branch)
 
 
