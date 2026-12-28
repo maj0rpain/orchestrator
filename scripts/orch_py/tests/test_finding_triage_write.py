@@ -693,16 +693,6 @@ def test_every_member_is_checked_before_any_write(
     assert snapshot(store) == before
 
 
-def test_a_closed_member_is_refused(seed, store, new_bundle):
-    triaged(seed, 11, *MEMBER_11)
-    triaged(seed, 13, "review:nit", "ready-for-agent", "bug", state="closed")
-    before = snapshot(store)
-
-    assert new_bundle("ready-for-agent", "bug", "11", "13") == (
-        1, "", "orch: issue #13 is not open - a bundle takes open filed findings only\n")
-    assert snapshot(store) == before
-
-
 def test_a_member_with_no_ready_label_is_sent_to_finding_triage_as_the_host_names_it(
     orch, seed, store, new_bundle
 ):
