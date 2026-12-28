@@ -1168,10 +1168,38 @@ def git_identity(root):
     )
 
 
+# What a command that adds the git exclude lines leaves in an exclude file it
+# did not find, and appends to one holding neither line.
+EXCLUDE_LINES = ".orchestrator/\n.scratch/\n"
+
+
+def exclude_of(root):
+    """The git exclude file of the clone whose main checkout is <root>, a
+    Path: its Path."""
+    return root / ".git" / "info" / "exclude"
+
+
+def unwritable_exclude(root):
+    """exclude_of(<root>), not there yet, made a directory, which no one, root
+    included, can write: the stderr of a command refused over it."""
+    exclude_of(root).mkdir(parents=True)
+    return ("orch: cannot add .orchestrator/, .scratch/ to the git exclude file %s\n"
+            % exclude_of(root))
+
+
+def seed_common_dir(git, root):
+    """<root>/.git, made when it is not there, as the common directory the
+    FakeGit <git> answers for the checkout at <root>, whichever directory
+    <git> itself is bound at."""
+    common = root / ".git"
+    common.mkdir(exist_ok=True)
+    git.at(str(root)).seed("git_common_dir", answer=str(common))
+
+
 def exclude_orchestrator(root):
     """.orchestrator/ kept out of git status in the repository at <root>, as
     init's exclude keeps it."""
-    with open(str(root / ".git" / "info" / "exclude"), "a") as exclude:
+    with open(str(exclude_of(root)), "a") as exclude:
         exclude.write(".orchestrator/\n")
 
 
@@ -2346,10 +2374,13 @@ def orch_review(seed, root, *argv, env=None, git=None, clock=None, gh=None, rela
     the checkout is handed as the relative root <root>'s name, the default
     FakeGit made at <root>'s parent, so only the adapter resolves it: a
     test moves the process elsewhere to tell the root as given from the
-    directory it resolves to."""
+    directory it resolves to. A FakeGit's common directory at <root>, handed
+    or not, is <root>/.git, made when it is not there."""
     env = CLAUDE if env is None else env
     if git is None:
         git = FakeGit(GITHUB_ORIGIN, toplevel=str(root.parent if relative else root))
+    if isinstance(git, FakeGit):
+        seed_common_dir(git, root)
     clock = FakeClock() if clock is None else clock
     if gh is None:
         gh = FakeGh(seed.store, env, pin=RepoPin(env, git), sleep=clock.sleep, now=clock)
@@ -2394,9 +2425,7 @@ def orch_spec_review(root, *argv, seed=None, env=None, clock=None, sleep=None):
     timing = {name: value for name, value in (("clock", clock), ("sleep", sleep))
               if value is not None}
     git = FakeGit(toplevel=str(root))
-    common = root / ".git"
-    common.mkdir(exist_ok=True)
-    git.seed("git_common_dir", answer=str(common))
+    seed_common_dir(git, root)
     try:
         context = run_context(git, env, str(root))
         return spec_review.run(list(argv), context, gh=gh, **timing)

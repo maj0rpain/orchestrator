@@ -13,8 +13,9 @@ from orch import review_pass
 from orch.cli import run_context
 from orch.git import Git
 from orch.git_fake import FakeGit
-from conftest import (CLAUDE_DETECTED, GITHUB_ORIGIN, fake, flow_state, git_repo,
-                      orch_review_pass, outcome, record_base, run_git, state_json)
+from conftest import (CLAUDE_DETECTED, EXCLUDE_LINES, GITHUB_ORIGIN, exclude_of, fake,
+                      flow_state, git_repo, orch_review_pass, outcome, record_base, run_git,
+                      seed_common_dir, state_json)
 
 BRANCH = "quick/12-foo"
 USAGE = "orch: usage: orch.sh review-pass begin <issue>\n"
@@ -35,7 +36,7 @@ def checkout_git(root, branch=BRANCH, base="trunk"):
     <base> recorded as the branch's base in git config when given."""
     recorded = {} if base is None else {"branch.%s.orchestrator-base" % branch: base}
     git = FakeGit(GITHUB_ORIGIN, toplevel=str(root), local_config=recorded)
-    git.seed("git_common_dir", answer=str(root / ".git"))
+    seed_common_dir(git, root)
     if branch is not None:
         git.seed("current_branch", answer=branch)
     return git
@@ -43,10 +44,6 @@ def checkout_git(root, branch=BRANCH, base="trunk"):
 
 def pass_dir(root, branch=BRANCH):
     return root / ".orchestrator" / "review-pass" / branch
-
-
-def exclude_of(root):
-    return root / ".git" / "info" / "exclude"
 
 
 def begin(seed, git, *args, env=None):
@@ -206,7 +203,7 @@ def test_with_no_state_file_begin_works_and_writes_none(root, seed, capsys):
 def test_begin_excludes_the_plugin_s_directories(root, seed, capsys):
     assert begin(seed, checkout_git(root), "12") == 0
 
-    assert exclude_of(root).read_text() == ".orchestrator/\n.scratch/\n"
+    assert exclude_of(root).read_text() == EXCLUDE_LINES
 
 
 def test_begin_from_another_directory_numbers_and_excludes_in_the_handed_checkout(
@@ -220,7 +217,7 @@ def test_begin_from_another_directory_numbers_and_excludes_in_the_handed_checkou
     assert outcome(capsys, lambda: review_pass.run(
         ["begin", "12"], run_context(Git(), {}, str(root)), gh=fake(seed))) == (
         0, "%s/iteration-01\n" % pass_dir(root), "")
-    assert exclude_of(root).read_text().endswith(".orchestrator/\n.scratch/\n")
+    assert exclude_of(root).read_text().endswith(EXCLUDE_LINES)
 
 
 # --- the numbered prefix ---------------------------------------------------------

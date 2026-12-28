@@ -7,7 +7,9 @@ them on, and returns the exit code; a usage error or a failure dies through
 orch.common.die, exit 1. Both verbs keep the bash noun's usage lines, stdout,
 exit codes and `orch:` messages, but for the three lines `run` adds on a stale
 run - a replacement, a second replacement's death and a discarded result -
-that death's exit 1, and git's reason on the refusal of an unreadable tree.
+that death's exit 1, git's reason on the refusal of an unreadable tree, and
+the plugin's git exclude lines, which `run` adds, as no init may have run in
+the clone, and is refused, exit 1, when it cannot.
 
 The noun's terms:
 
@@ -78,9 +80,15 @@ the call is delivered whole, with its status - a command's own 75 as 1 - and
 its record removed once printed; one still going leaves stdout empty, says so
 on stderr and exits 75, and the same line run again attaches to it.
 
+A `run` adds the git exclude lines to the clone's shared info/exclude once its
+arguments, knobs and ceiling are checked, before it makes the identity token,
+its first write under .orchestrator/, and before it reads the working-tree
+state, so the state a run is recorded under is read with the lines in place.
+
 A call on a working tree git cannot diff or list dies with git's reason,
 before it looks up any record: it starts no run, makes no record, and leaves
-one already there for a later call on a readable tree to judge.
+one already there for a later call on a readable tree to judge. The exclude
+lines and the identity token made before that read stay.
 
 A finished result is delivered to a call whose tree state is its state or
 its state-end - its command's own writes never make it stale - and one with
@@ -161,7 +169,7 @@ from orch.common import (
     warn,
 )
 from orch.git import Git, GitFailure, git_reason
-from orch.git_helpers import config_value_or_die
+from orch.git_helpers import config_value_or_die, exclude_orch_dirs
 from orch.liveness import record_alive, record_of, record_pid
 from orch.wait import still_running, wait_block
 
@@ -488,6 +496,9 @@ class Verification:
         command = args[0]
         self.begin()
         ceiling = self.ceiling()
+        # Before the state is read: lines added after it would make this
+        # run's own state stale for the next call.
+        exclude_orch_dirs(self.git)
         token = self.identity()
         state = self.git.tree_state()
         if isinstance(state, GitFailure):
@@ -630,10 +641,11 @@ class Verification:
                 die(ENDED)
             now = time.monotonic()
             left = self.left()
-            if now >= check_due or left <= 0:
-                if self.died(record):
-                    record.remove()
-                    die(ENDED)
+            due = left <= 0 or now >= check_due
+            if due and self.died(record):
+                record.remove()
+                die(ENDED)
+            if due:
                 check_due = now + LIVENESS_TURN
             if left <= 0:
                 return still_running(self.block_text)
