@@ -12,7 +12,7 @@ from orch.cli import run_context
 from orch.git import Git
 from orch.git_fake import FakeGit
 from conftest import (AUDIT_CLOCK, AUDIT_USAGE, EXCLUDE_LINES, committed, exclude_of,
-                      git_repo, orch_audit, outcome)
+                      git_repo, orch_audit, outcome, seed_common_dir)
 
 HEAD = "0123456789abcdef0123456789abcdef01234567"
 # The run directory's stamp: AUDIT_CLOCK's UTC time.
@@ -33,7 +33,7 @@ def checkout_git(root):
     common directory <root>/.git."""
     git = FakeGit(toplevel=str(root))
     git.seed("resolve_commit", "HEAD", answer=HEAD)
-    git.seed("git_common_dir", answer=str(root / ".git"))
+    seed_common_dir(git, root)
     return git
 
 
@@ -80,7 +80,7 @@ def test_a_refused_begin_prints_the_usage_naming_every_form_and_makes_nothing(ro
 
 def test_a_checkout_with_no_head_commit_is_refused_and_makes_nothing(root, capsys):
     git = FakeGit(toplevel=str(root))
-    git.seed("git_common_dir", answer=str(root / ".git"))
+    seed_common_dir(git, root)
 
     assert orch_audit(git, "begin", "code") == 1
 

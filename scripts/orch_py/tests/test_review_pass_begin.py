@@ -15,7 +15,7 @@ from orch.git import Git
 from orch.git_fake import FakeGit
 from conftest import (CLAUDE_DETECTED, EXCLUDE_LINES, GITHUB_ORIGIN, exclude_of, fake,
                       flow_state, git_repo, orch_review_pass, outcome, record_base, run_git,
-                      state_json)
+                      seed_common_dir, state_json)
 
 BRANCH = "quick/12-foo"
 USAGE = "orch: usage: orch.sh review-pass begin <issue>\n"
@@ -36,7 +36,7 @@ def checkout_git(root, branch=BRANCH, base="trunk"):
     <base> recorded as the branch's base in git config when given."""
     recorded = {} if base is None else {"branch.%s.orchestrator-base" % branch: base}
     git = FakeGit(GITHUB_ORIGIN, toplevel=str(root), local_config=recorded)
-    git.seed("git_common_dir", answer=str(root / ".git"))
+    seed_common_dir(git, root)
     if branch is not None:
         git.seed("current_branch", answer=branch)
     return git
