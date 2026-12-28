@@ -128,12 +128,14 @@ orch.sh - deterministic operations for the orchestrator flow
                               for an approved PR
   autopilot sync-fail <reason>
                               stop a failed sync, keeping orch:sync
-  autopilot tick              one watcher pass, writing the status file at its
-                              start, once the merge queue's steps are over and
-                              at its end: while a GitHub API rate-limit
-                              pause holds, the tick does nothing else. Otherwise
-                              it reads the GitHub quota for the early pause,
-                              cleans up this clone's stale claims and closes
+  autopilot tick              git-exclude .orchestrator/ in the clone's shared
+                              info/exclude, then one watcher pass, writing the
+                              status file at its start, once the merge queue's
+                              steps are over and at its end: while a GitHub API
+                              rate-limit pause holds, the tick does nothing
+                              else. Otherwise it reads the GitHub quota for the
+                              early pause, cleans up this clone's stale claims
+                              and closes
                               the issues of merged PRs. Unless an early GitHub
                               pause holds the tick, it then reads the CI of
                               the base branch in effect and of the base of each
@@ -238,7 +240,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               and starts
                               `autopilot run` detached. Claude Code only;
                               needs orchestrator.autopilot.permission-mode
-  autopilot tick --queue      the merge queue alone, between two ticks: look
+  autopilot tick --queue      the merge queue alone, between two ticks:
+                              git-exclude .orchestrator/ as tick does, then look
                               once, with one GitHub request each, at the PRs
                               the last tick left waiting for their CI or their
                               mergeability, and with a git fetch at the base
