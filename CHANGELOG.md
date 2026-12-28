@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.50
+
+The finished sweep (`orch.sh side-checkout prune`, which `/orchestrator:finish`, `orch.sh side-checkout add` and the watcher run) and `orch.sh doctor` read the issues of all the checkouts they judge in one call, where each started a `gh` process per checkout (#7162). A further checkout no longer adds an issue state read of its own, so both are faster and spend less of the GitHub rate limit. When the sweep cannot read the states, it gives one warning naming every issue, skips the merged-PR closes and still removes each finished checkout. An issue GitHub does not hold gets a warning of its own. `doctor`'s lines do not change.
+
 ## 7.15.49
 
 The fake clone that the autopilot tick, Pickup and side-checkout tests run on, and the doctor tests' own fake checkout, keep their common directory at `.git` under the checkout, where a real main checkout has it (#7149). The tick tests lose their second `exclude_of` and take the set-up of a git exclude file that cannot be written, and the message it causes, from the shared `unwritable_exclude`. Every test keeps its name, its cases and what it asserts. The change is test-only: nothing the plugin does changes.

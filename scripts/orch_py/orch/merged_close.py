@@ -11,8 +11,9 @@ Two entries, both called in process. close_missed_issues is the watcher's:
 orch/autopilot.py's tick calls it at most once a tick, never once per issue,
 with the issues it may close, and it answers the ones it closed.
 close_missed_finish is the finished sweep's: orch/side_checkout.py calls it
-once per finished checkout whose issue is open, with that one issue and the
-PR its flow recorded, if any. A failed read or close warns and ends neither
+once per finished checkout whose issue is open and not yet closed by that
+sweep, with that one issue and the PR its flow recorded, if any, and it
+answers whether it closed the issue. A failed read or close warns and ends neither
 caller. The module raises no death of its own, but one from the gh adapter -
 no repo resolves to pin gh to - comes up through both entries, so each caller
 runs its entry in a subshell (orch.common), which contains it.
@@ -215,10 +216,11 @@ def close_missed_finish_read(adapters: LookupAdapters, skip: str, issue: str,
 
 
 def close_missed_finish(adapters: LookupAdapters, issue: str, recorded_pr: Optional[int],
-                        branch: str, now: Callable[[], float] = time.time) -> None:
+                        branch: str, now: Callable[[], float] = time.time) -> bool:
     """The finished sweep's merged-PR backstop (#2477), on <issue>, the open
     issue of one finished checkout, a plain number as text - called
-    in-process by orch/side_checkout.py's sweep, once per such checkout.
+    in-process by orch/side_checkout.py's sweep, once per such checkout whose
+    issue that sweep has not closed yet.
     Closes <issue> through <recorded_pr>, the flow's recorded PR, or, when
     it is None, through the newest merge from exactly <branch>. With a
     recorded PR it reads the default branch and that one PR
@@ -228,13 +230,19 @@ def close_missed_finish(adapters: LookupAdapters, issue: str, recorded_pr: Optio
     since no later sweep will see it. A failed read or close warns and
     never fails the sweep. Read through the sweep's carrier <adapters>, so
     its default branch is the one the sweep's verdicts read; the process's
-    clock unless a caller hands in another."""
+    clock unless a caller hands in another.
+
+    Whether it closed <issue>, so the sweep never closes it twice: False for
+    a failed read or close, a merge inside the grace period and a PR that
+    does not close <issue>. The answer is no exit status: a caller running
+    this in a subshell keeps it apart from the status."""
     skip = "no merged-PR close for issue #" + issue
     read = close_missed_finish_read(adapters, skip, issue, recorded_pr, branch)
     if read is None:
-        return
+        return False
     default, picked = read
     answer, newest = pr_close_newest(adapters.gh(), issue, default, picked, now())
     if answer is Close.IN_GRACE:
         warn("issue #%s is still open: PR #%d merged less than %d minutes ago - GitHub may yet"
              " close it, and no later sweep will check" % (issue, newest, PR_CLOSE_GRACE // 60))
+    return answer is Close.CLOSED

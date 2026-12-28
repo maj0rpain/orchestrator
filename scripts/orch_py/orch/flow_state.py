@@ -404,10 +404,9 @@ def require_value(key: str, value: str, code: int = 1) -> None:
 
 
 def recorded_number(value: str) -> Union[int, str]:
-    """A recorded issue or PR number <value> - flow state's issue or PR, or a
-    side checkout's marker issue - as a gh adapter call takes it: a plain
-    number as an int; anything else as it is, for gh to refuse with its own
-    reason, as bash's adapter calls did."""
+    """A recorded issue or PR number <value> - flow state's issue or PR - as a
+    gh adapter call takes it: a plain number as an int; anything else as it
+    is, for gh to refuse with its own reason, as bash's adapter calls did."""
     return int(value) if plain_number(value) else value
 
 

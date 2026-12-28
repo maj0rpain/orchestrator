@@ -304,8 +304,9 @@ def test_prune_run_inside_the_first_checkout_it_removes_closes_the_second_s_miss
 def test_a_github_limit_met_after_prune_removes_its_own_checkout_is_paused_under_the_main_one(
         capsys, monkeypatch, tmp_path, seed):
     clone, _, _ = two_finished(tmp_path, seed, monkeypatch)
-    # The first checkout's issue is read, then the second's meets the limit.
-    seed.fail_after("adapter_issue_state_labels", 1, API_LIMIT)
+    # The first checkout's issue is closed, so the one recorded PR the
+    # merged-PR close reads is the second's, at its turn.
+    seed.fail("adapter_pr_merged_closing", API_LIMIT)
     # A past reset, which the pause records as read, its hour cap being ahead.
     seed.quota("core", 0, 5000, 1700000000)
     env = {"ORCH_GH_FAKE_STORE": seed.store, "ORCH_AUTOPILOT": "1"}
@@ -313,6 +314,26 @@ def test_a_github_limit_met_after_prune_removes_its_own_checkout_is_paused_under
     outcome(capsys, lambda: module.run(["prune"], run_context(Git(), env), clock=archive_clock))
 
     assert pause_of(clone).read_text() == "2023-11-14T22:13:20Z\n"
+
+
+def test_a_github_limit_met_by_prune_s_one_state_read_is_paused_under_the_main_checkout(
+        capsys, monkeypatch, tmp_path, seed):
+    clone, first, second = two_finished(tmp_path, seed, monkeypatch)
+    seed.fail("adapter_issues_state_labels", API_LIMIT)
+    seed.quota("core", 0, 5000, 1700000000)
+    env = {"ORCH_GH_FAKE_STORE": seed.store, "ORCH_AUTOPILOT": "1"}
+
+    code, _, err = outcome(capsys, lambda: module.run(["prune"], run_context(Git(), env),
+                                                      clock=archive_clock))
+
+    assert (code, err) == (0, (
+        "orch: could not read the state of issue(s) #5, #6: orch: GitHub API rate limit"
+        " reached - it resets at 2023-11-14T22:13:20Z. An autopilot session ends its turn now and does not"
+        " retry; the watcher picks the work up after the reset. - the merged-PR close skips"
+        " them\n"))
+    assert pause_of(clone).read_text() == "2023-11-14T22:13:20Z\n"
+    assert seed.state_of(6) == "OPEN"
+    assert (os.path.exists(first), os.path.exists(second)) == (False, False)
 
 
 def test_add_run_inside_the_first_checkout_its_sweep_removes_closes_the_second_s_missed_issue(

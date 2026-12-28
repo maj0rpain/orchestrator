@@ -430,11 +430,13 @@ def test_a_default_branch_github_did_not_name_warns_with_the_local_fallback(
 class GhReads(FakeGh):
     """The gh fake, keeping the name of each GitHub read doctor makes, in
     order, in asked: the probe's, the labels and sub-issues reads, and the
-    issue and PR reads."""
+    issue and PR reads - and in issues_asked the numbers each many-issue read
+    is handed."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.asked = []
+        self.issues_asked = []
 
     def auth_status(self, host):
         self.asked.append("auth_status")
@@ -455,6 +457,11 @@ class GhReads(FakeGh):
     def issue_state_labels(self, n):
         self.asked.append("issue_state_labels")
         return super().issue_state_labels(n)
+
+    def issues_state_labels(self, numbers):
+        self.asked.append("issues_state_labels")
+        self.issues_asked.append(list(numbers))
+        return super().issues_state_labels(numbers)
 
     def pr_state_refs(self, n):
         self.asked.append("pr_state_refs")
@@ -2759,6 +2766,107 @@ def test_a_side_checkout_flow_s_phase_label_is_held_to_its_recorded_phase(
     assert repo_config(run).endswith("\n".join(lines) + "\n")
 
 
+def side_flows_doctor(capsys, seed, tmp_path, sides):
+    """doctor --env beside <sides>, its reads kept by GhReads."""
+    return orch_doctor(capsys, seed, tmp_path, "--env", git=sides.git, env=flow_env(tmp_path),
+                       gh_class=GhReads)
+
+
+def test_two_side_flows_labels_come_from_one_read_and_print_in_scan_order(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    seed.issue(7, "open", "orch:spec")
+    seed.issue(8, "open", "orch:implement")
+    sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
+    side_flow(tmp_path, sides, name="8-other", issue="8")
+    side_flow(tmp_path, sides)
+
+    run = side_flows_doctor(capsys, seed, tmp_path, sides)
+
+    assert run.gh.issues_asked == [[8, 7]]
+    assert "issue_state_labels" not in run.gh.asked
+    assert side_label_lines(run) == [
+        "warn  issue #8 is labelled orch:implement, but its side checkout 8-other last moved to"
+        " phase spec.",
+        INDENT + "relabel the issue orch:spec; the watcher refuses this disagreement",
+        "ok    phase label of #7: orch:spec"]
+
+
+def test_two_side_flows_of_one_issue_ask_for_it_once_and_each_print_a_line(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    seed.issue(7, "open", "orch:spec")
+    sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
+    side_flow(tmp_path, sides)
+    side_flow(tmp_path, sides, name="7-again", phase="implement")
+
+    run = side_flows_doctor(capsys, seed, tmp_path, sides)
+
+    assert run.gh.issues_asked == [[7]]
+    assert side_label_lines(run) == [
+        "ok    phase label of #7: orch:spec",
+        "warn  issue #7 is labelled orch:spec, but its side checkout 7-again last moved to phase"
+        " implement.",
+        INDENT + "the watcher will run /orchestrator:redo spec"]
+
+
+def test_a_side_flow_whose_issue_github_does_not_hold_leaves_the_other_s_line(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    seed.issue(7, "open", "orch:spec")
+    sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
+    side_flow(tmp_path, sides, name="8-unheld", issue="8")
+    side_flow(tmp_path, sides)
+
+    run = side_flows_doctor(capsys, seed, tmp_path, sides)
+
+    assert side_label_lines(run) == ["ok    phase label of #7: orch:spec"]
+    assert "8-unheld" not in run.out
+    assert "could not run" not in run.out
+
+
+def test_a_failed_read_of_the_side_flows_labels_is_passed_over_silently(capsys, seed, tmp_path):
+    healthy(seed)
+    seed.issue(7, "open", "orch:spec")
+    seed.issue(8, "open", "orch:implement")
+    seed.fail("adapter_issues_state_labels", GH_502)
+    sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
+    side_flow(tmp_path, sides)
+    side_flow(tmp_path, sides, name="8-other", issue="8")
+
+    run = side_flows_doctor(capsys, seed, tmp_path, sides)
+
+    assert run.gh.issues_asked == [[7, 8]]
+    assert side_label_lines(run) == []
+    assert "HTTP 502" not in run.out
+    assert "could not run" not in run.out
+
+
+def test_with_no_side_flow_to_judge_github_is_asked_for_no_issue(capsys, seed, tmp_path):
+    healthy(seed)
+    sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
+    sides.add("flow-less", "orch/flow-less")
+
+    run = side_flows_doctor(capsys, seed, tmp_path, sides)
+
+    assert run.gh.issues_asked == []
+
+
+def test_offline_with_no_side_flow_to_judge_the_check_is_not_counted_as_skipped(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    seed.offline()
+    sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
+    sides.add("flow-less", "orch/flow-less")
+    without = skipped_github(orch_doctor(capsys, seed, tmp_path, "--env", git=sides.git))
+    side_flow(tmp_path, sides)
+
+    run = orch_doctor(capsys, seed, tmp_path, "--env", git=sides.git)
+
+    # The finished check counts in both runs, this one only beside a flow.
+    assert skipped_github(run) == without + 1
+
+
 def test_side_flows_that_cannot_be_judged_are_passed_over_silently(capsys, seed, tmp_path):
     healthy(seed)
     seed.issue(7, "open", "orch:implement")
@@ -2767,7 +2875,7 @@ def test_side_flows_that_cannot_be_judged_are_passed_over_silently(capsys, seed,
     side_flow(tmp_path, sides, name="unmarked", issue="")
     misread = sides.add("misread", "orch/misread", marker="7x\n")
     hold_flow(Path(misread), slug="misread", phase="spec", issue=7)
-    # Issue #8 is one GitHub does not hold, so its read fails.
+    # Issue #8 is one GitHub does not hold.
     side_flow(tmp_path, sides, name="unread", issue="8")
 
     run = orch_doctor(capsys, seed, tmp_path, "--env", git=sides.git, env=flow_env(tmp_path))

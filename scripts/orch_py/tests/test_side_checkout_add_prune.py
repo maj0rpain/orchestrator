@@ -12,8 +12,9 @@ flow's checkout on another branch or on none is skipped as not on the flow's
 branch, and its cases. The third is the stale record of a worktree whose folder
 was deleted by hand: add's refusal of its path, and the cases for it and for
 the worktree list add and the name choice read to find it. The fourth is the
-merged-PR close's warning of a recorded PR that is no plain number, and its
-case. Nor have the other cases added since the port a bash original. Among them
+merged-PR close's one read of every issue's state, its warnings and the issue
+the sweep already closed, and its warning of a recorded PR that is no plain
+number, and their cases. Nor have the other cases added since the port a bash original. Among them
 are those of later changes to the refusals: a git config that cannot be read; a
 flow-less side checkout kept for the ticket worktrees under it, its refusal
 naming each one, where bash refused nothing and removed it with them; the lines
@@ -37,11 +38,13 @@ from pathlib import Path
 import pytest
 
 from conftest import (EXCLUDE_LINES, GITHUB_ORIGIN, CloseRaising, CountingGh, CountingGit,
-                      ReadCountingGit, SideCheckouts, block_archive, exclude_of, fake,
-                      hold_flow, linked_worktree, opens_tally, outcome, sha_of, wt_dir)
+                      ReadCountingGit, SideCheckouts, StateReadsGh, block_archive, exclude_of,
+                      fake, hold_flow, linked_worktree, opens_tally, outcome, sha_of, wt_dir)
 from orch import side_checkout
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
+from orch.gh import LISTING_UNPARSED, GhFailed, PrStateRefs, Unparsed
+from orch.gh_fake import FakeGh
 from orch.git import GitFailure, Worktree
 from orch.git_fake import FakeGit
 
@@ -258,14 +261,17 @@ def test_a_checkout_whose_verdict_cannot_be_read_stops_the_sweep_before_anything
     bad = clone.add("bad", "orch/bad-flow")
     (Path(bad) / ".orchestrator").mkdir()
     (Path(bad) / ".orchestrator" / "state.json").write_text('{"phase": "do')
+    reads = []
+    gh = StateReadsGh(clone.seed.store, {}, sleep=lambda _: None, reads=reads)
 
-    assert prune(capsys, clone) == (1, "", "".join(line + "\n" for line in [
+    assert prune(capsys, clone, gh=gh) == (1, "", "".join(line + "\n" for line in [
         "orch: could not check %s: git status failed - cannot check the working tree:"
         " fatal: index file corrupt" % broken,
         "orch: could not check %s: could not read %s/.orchestrator/state.json" % (bad, bad),
         "orch: 2 checkout(s) could not be checked - nothing was removed",
     ]))
     assert "quick/20-fin" in clone.git.branches and os.path.isdir(fin)
+    assert reads == []
 
 
 @pytest.mark.parametrize("operation", ["adapter_pr_state_refs", "adapter_prs_merged"])
@@ -793,54 +799,206 @@ def test_a_finished_checkout_s_open_issue_its_pr_left_behind_is_closed_before_it
     assert out.count("removed side checkout") == 5
 
 
-def test_a_flow_less_checkout_on_a_branch_naming_no_issue_closes_nothing(capsys, clone):
+def test_one_read_answers_the_states_of_every_finished_checkout_s_issue(capsys, clone):
+    hold_flow(clone.tmp_path, slug="bm-flow", phase="done", branch="orch/bm-flow", pr="721",
+              issue=621)
+    clone.merged(clone.seed, 721, "orch/bm-flow", sha_of("main"))
+    fl = clone.flow("fl", 722, issue=622)
+    qk = clone.quick("qk", 623, 723)
+    for issue in (621, 622, 623):
+        clone.seed.issue(issue, "open")
+        clone.seed.pr_merged(issue + 100, HOUR_AGO, issue)
+    reads = []
+    gh = StateReadsGh(clone.seed.store, {}, sleep=lambda _: None, reads=reads)
+
+    assert prune(capsys, clone, gh=gh) == (0, "".join(line + "\n" for line in [
+        ".orchestrator/archive/%s-bm-flow" % STAMP,
+        "archived the main checkout's flow in place - main is still checked out",
+        ".orchestrator/archive/%s-fl-flow" % STAMP,
+        "removed side checkout " + fl,
+        "deleted branch orch/fl-flow",
+        "removed side checkout " + qk,
+        "deleted branch quick/623-qk",
+    ]), "")
+    assert reads == [[621, 622, 623]]
+    assert [clone.seed.state_of(n) for n in (621, 622, 623)] == ["CLOSED"] * 3
+
+
+def test_the_states_are_read_before_the_first_checkout_goes(capsys, clone):
+    clone.flow("fl", 726, issue=626)
+    clone.quick("qk", 627, 727)
+    clone.seed.issue(626, "closed")
+    standing = []
+
+    class StandingAtRead(FakeGh):
+        def issues_state_labels(self, numbers):
+            standing.extend(sorted(clone.git.branches))
+            return super().issues_state_labels(numbers)
+
+    code, _, err = prune(capsys, clone,
+                         gh=StandingAtRead(clone.seed.store, {}, sleep=lambda _: None))
+    assert (code, err) == (0, "")
+    assert standing == ["orch/fl-flow", "quick/627-qk"]
+
+
+def test_finished_checkouts_naming_no_issue_close_nothing_and_read_no_state(capsys, clone):
+    clone.flow("nf", 704)
     ot = clone.add("ot", "feature/ot")
     clone.merged(clone.seed, 705, "feature/ot", sha_of("ot"))
     clone.seed.issue(605, "open")
     clone.seed.pr_merged(705, HOUR_AGO, 605)
+    reads = []
+    gh = StateReadsGh(clone.seed.store, {}, sleep=lambda _: None, reads=reads)
 
-    assert prune(capsys, clone)[:2] == (0, "removed side checkout %s\ndeleted branch feature/ot\n"
-                                        % ot)
+    code, out, err = prune(capsys, clone, gh=gh)
+    assert (code, err, reads) == (0, "", [])
+    assert out.endswith("removed side checkout %s\ndeleted branch feature/ot\n" % ot)
     assert clone.seed.state_of(605) == "OPEN"
 
 
-def test_the_main_checkout_s_finished_flow_closes_its_issue(capsys, clone):
-    hold_flow(clone.tmp_path, slug="bm-flow", phase="done", branch="orch/bm-flow", pr="706",
-              issue=606)
-    clone.seed.pr(706, "merged", "orch/bm-flow", "main")
-    clone.seed.pr_merged(706, HOUR_AGO, 606)
-    clone.seed.issue(606, "open", "orch:done")
-
-    assert prune(capsys, clone)[0] == 0
-    assert clone.seed.state_of(606) == "CLOSED"
-
-
-@pytest.mark.parametrize("operation,warning", [
-    ("adapter_issue_state_labels",
-     "could not read issue #607: HTTP 502 - the merged-PR close skips it"),
-    ("adapter_issue_close", "could not close issue #607 after PR #707 merged: HTTP 502"),
-], ids=["issue-read", "close"])
-def test_a_failed_read_or_close_warns_and_never_blocks_the_removal(
-        capsys, clone, operation, warning):
+def test_a_failed_close_warns_and_never_blocks_the_removal(capsys, clone):
     clone.quick("fc", 607, 707)
     clone.seed.issue(607, "open")
     clone.seed.pr_merged(707, HOUR_AGO, 607)
-    clone.seed.fail(operation, "HTTP 502")
+    clone.seed.fail("adapter_issue_close", "HTTP 502")
 
     code, out, err = prune(capsys, clone)
-    assert (code, err) == (0, "orch: " + warning + "\n")
+    assert (code, err) == (0, "orch: could not close issue #607 after PR #707 merged: HTTP 502\n")
     assert clone.seed.state_of(607) == "OPEN"
     assert out.endswith("deleted branch quick/607-fc\n")
+
+
+class StatesUnparsed(FakeGh):
+    """The gh fake, whose many-issue read gets an answer that does not
+    parse."""
+
+    def issues_state_labels(self, numbers):
+        raise Unparsed(LISTING_UNPARSED)
+
+
+@pytest.mark.parametrize("gh_class,failure,reason", [
+    (FakeGh, "HTTP 502: Bad Gateway\nsecond line", "HTTP 502: Bad Gateway"),
+    (StatesUnparsed, None, LISTING_UNPARSED),
+], ids=["failed", "unparsed"])
+@pytest.mark.parametrize("quick_issues,named", [
+    ((624,), "#624"),
+    # 624 a second time: named once, where it first stands.
+    ((624, 626, 625, 624), "#624, #626, #625"),
+], ids=["one-issue", "several"])
+def test_a_failed_read_of_the_states_warns_once_closes_nothing_and_removes_every_checkout(
+        capsys, clone, gh_class, failure, reason, quick_issues, named):
+    for i, issue in enumerate(quick_issues):
+        clone.quick("q%d" % i, issue, 724 + i)
+        clone.seed.issue(issue, "open")
+        clone.seed.pr_merged(724 + i, HOUR_AGO, issue)
+    if failure is not None:
+        clone.seed.fail("adapter_issues_state_labels", failure)
+
+    code, out, err = prune(capsys, clone,
+                           gh=gh_class(clone.seed.store, {}, sleep=lambda _: None))
+    assert (code, err) == (0, "orch: could not read the state of issue(s) %s: %s - the merged-PR"
+                              " close skips them\n" % (named, reason))
+    assert {clone.seed.state_of(n) for n in quick_issues} == {"OPEN"}
+    assert out.count("removed side checkout") == len(quick_issues)
+
+
+def test_an_issue_github_does_not_hold_is_warned_of_and_another_s_is_still_closed(capsys, clone):
+    clone.flow("gone", 728, issue=628)
+    clone.flow("held", 729, issue=629)
+    clone.seed.issue(629, "open", "orch:done")
+    clone.seed.pr_merged(729, HOUR_AGO, 629)
+
+    code, out, err = prune(capsys, clone)
+    assert (code, err) == (
+        0, "orch: #628 is not an issue of this repo - the merged-PR close skips it\n")
+    assert clone.seed.state_of(629) == "CLOSED"
+    assert out.count("removed side checkout") == 2
+
+
+class CloseRaisingOnce(FakeGh):
+    """The gh fake on <seed>'s store, whose first close alone raises
+    <error>."""
+
+    def __init__(self, seed, error):
+        super().__init__(seed.store, {}, sleep=lambda _: None)
+        self.error = error
+
+    def issue_close(self, *args, **kwargs):
+        error, self.error = self.error, None
+        if error is not None:
+            raise error
+        return super().issue_close(*args, **kwargs)
+
+
+def two_naming_one_issue(clone):
+    """Two finished checkouts naming open issue #630: a flow, its PR #730,
+    and a flow-less one, its PR #731, each merged an hour ago."""
+    clone.flow("first", 730, issue=630)
+    clone.quick("second", 630, 731)
+    clone.seed.issue(630, "open")
+    for n in (730, 731):
+        clone.seed.pr_merged(n, HOUR_AGO, 630)
+
+
+CLOSED_THROUGH = ("Closed by the orchestrator: PR #%d merged into `main` with `Closes #630`, but"
+                  " GitHub did not close this issue.")
+
+
+def test_two_finished_checkouts_naming_one_issue_ask_for_it_once_and_close_it_once(
+        capsys, clone):
+    two_naming_one_issue(clone)
+    # A second close would warn of a merge inside the grace period.
+    clone.seed.pr_merged(731, MINUTE_AGO, 630)
+    reads = []
+    gh = StateReadsGh(clone.seed.store, {}, sleep=lambda _: None, reads=reads)
+
+    code, out, err = prune(capsys, clone, gh=gh)
+    assert (code, err, reads) == (0, "", [[630]])
+    assert clone.seed.state_of(630) == "CLOSED"
+    assert clone.seed.comments_of(630) == [CLOSED_THROUGH % 730]
+    assert out.count("removed side checkout") == 2
+
+
+@pytest.mark.parametrize("error,warning", [
+    (GhFailed("HTTP 502"), "orch: could not close issue #630 after PR #730 merged: HTTP 502\n"),
+    (SystemExit(1), ""),
+], ids=["refused", "died"])
+def test_an_issue_whose_first_close_closed_nothing_is_closed_at_the_next_checkout_naming_it(
+        capsys, clone, error, warning):
+    two_naming_one_issue(clone)
+
+    code, out, err = prune(capsys, clone, gh=CloseRaisingOnce(clone.seed, error))
+    assert (code, err) == (0, warning)
+    assert clone.seed.state_of(630) == "CLOSED"
+    assert clone.seed.comments_of(630) == [CLOSED_THROUGH % 731]
+    assert out.count("removed side checkout") == 2
+
+
+class StateBroken(StateReadsGh):
+    """The gh fake, breaking the flow state file <state_file> before it
+    answers a verdict's PR read, so the verdict holds and the merged-PR close
+    finds a state it cannot read."""
+
+    def __init__(self, *args, state_file, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.state_file = state_file
+
+    def pr_state_refs(self, n):
+        self.state_file.write_text('{"issue": 6')
+        return super().pr_state_refs(n)
 
 
 def test_a_flow_whose_state_cannot_be_read_for_the_close_reads_no_issue(capsys, clone):
     path = clone.flow("ft", 710, issue=610)
     clone.seed.issue(610, "open")
     clone.seed.pr_merged(710, HOUR_AGO, 610)
-    (Path(path) / ".orchestrator" / "state.json").write_text('{"issue": 6')
+    reads = []
+    gh = StateBroken(clone.seed.store, {}, sleep=lambda _: None, reads=reads,
+                     state_file=Path(path) / ".orchestrator" / "state.json")
 
-    assert outcome(capsys, lambda: side_checkout.side_checkout_close_missed(
-        side_run(clone, clone.main), path, "orch/ft-flow")) == (0, "", "")
+    _, _, err = prune(capsys, clone, gh=gh)
+    assert reads == []
+    assert "merged-PR close" not in err
     assert clone.seed.state_of(610) == "OPEN"
 
 
@@ -861,12 +1019,28 @@ OVER_LONG = "9" * 5000
 NO_PR_WARNING = "orch: recorded PR %s of issue #611 is no PR number - the merged-PR close skips it\n"
 
 
+class RecordedPrMerged(FakeGh):
+    """The gh fake, answering the verdict's read of the recorded PR <pr>,
+    which its store holds no PR for, as a PR merged into main from
+    orch/np-flow, its head side checkout np's tip."""
+
+    def __init__(self, seed, pr):
+        super().__init__(seed.store, {}, sleep=lambda _: None)
+        self.pr = pr
+
+    def pr_state_refs(self, n):
+        assert n == self.pr
+        return PrStateRefs(state="MERGED", draft=False, head_oid=sha_of("np"),
+                           head="orch/np-flow", base="main")
+
+
 @pytest.mark.parametrize("pr,state,failure,err", [
     (NO_PR_NUMBER, "open", None, NO_PR_WARNING % NO_PR_NUMBER),
     (OVER_LONG, "open", None, NO_PR_WARNING % OVER_LONG),
     (NO_PR_NUMBER, "closed", None, ""),
     (NO_PR_NUMBER, "open", "HTTP 502",
-     "orch: could not read issue #611: HTTP 502 - the merged-PR close skips it\n"),
+     "orch: could not read the state of issue(s) #611: HTTP 502 - the merged-PR close skips"
+     " them\n"),
 ], ids=["open", "open-5000-digits", "closed", "unreadable"])
 def test_a_recorded_pr_that_is_no_number_closes_nothing_and_warns_only_for_an_open_issue(
         capsys, clone, pr, state, failure, err):
@@ -874,11 +1048,12 @@ def test_a_recorded_pr_that_is_no_number_closes_nothing_and_warns_only_for_an_op
     hold_flow(Path(path), slug="np-flow", phase="done", branch="orch/np-flow", pr=pr, issue=611)
     clone.seed.issue(611, state)
     if failure is not None:
-        clone.seed.fail("adapter_issue_state_labels", failure)
+        clone.seed.fail("adapter_issues_state_labels", failure)
 
-    assert outcome(capsys, lambda: side_checkout.side_checkout_close_missed(
-        side_run(clone, clone.main), path, "orch/np-flow")) == (0, "", err)
+    code, out, warned = prune(capsys, clone, gh=RecordedPrMerged(clone.seed, pr))
+    assert (code, warned) == (0, err)
     assert clone.seed.state_of(611) == state.upper()
+    assert out.endswith("deleted branch orch/np-flow\n")
 
 
 def test_a_death_in_one_checkout_s_close_leaves_the_sweep_running(capsys, clone):
