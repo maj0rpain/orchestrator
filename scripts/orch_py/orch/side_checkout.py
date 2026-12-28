@@ -1075,8 +1075,9 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     first, --issue's number written into the marker in canonical form; the
     second, its sweep leaving standing a flow checkout off its flow's branch;
     the third, a name git still records a worktree at refused; the fourth, how
-    its sweep's merged-PR close reads a recorded PR; and the fifth, an
-    unfinished add finished and a name another run is still adding refused.
+    its sweep's merged-PR close reads the issues' states and a recorded PR; and
+    the fifth, an unfinished add finished and a name another run is still adding
+    refused.
     It has two of its own. A failed fetch of the base branch shows git's own
     error above add's refusal, where bash dropped it. And with no Repo that
     resolves, a sweep that must ask GitHub fails with the remedy and add goes
