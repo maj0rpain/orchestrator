@@ -246,31 +246,29 @@ class FindingTriage:
         n = int(issue)
         labels, _ = open_issue_read(self.gh, issue, NOT_OPEN % issue)
         filed_severity_label_or_die(issue, labels)
-        adds = self.outcome_labels(outcome, category)
-        missing = [label for label in adds if not label_listed(labels, label.name)]
-        if missing:
-            filing_labels_ready(self.gh, missing)
-        add = [label.name for label in adds]
+        to_add = self.outcome_labels(outcome, category)
+        not_carried = [label for label in to_add if not label_listed(labels, label.name)]
+        if not_carried:
+            filing_labels_ready(self.gh, not_carried)
+        add_names = [label.name for label in to_add]
         # Remove only what the issue carries: gh refuses to remove a label
         # the repo does not have at all.
         remove = [label for label in (self.triage_labels.label(role) for role in TRIAGE_ROLES
                                       if role != outcome)
                   if label_listed(labels, label)]
-        if not self.triage_comment_posted(issue, path):
-            gh_or_die("comment on issue #" + issue, self.triage_comment_post, issue, path)
-        relabel = "relabel issue #" + issue
-        close = "close issue #" + issue
-        if outcome == "close-fixed":
-            gh_or_die(relabel, self.gh.issue_relabel, n, remove=remove)
-            gh_or_die(close, self.gh.issue_close, n, reason=COMPLETED)
-        elif outcome == "wontfix":
-            gh_or_die(relabel, self.gh.issue_relabel, n, add=add, remove=remove)
-            gh_or_die(close, self.gh.issue_close, n, reason="not planned")
-        else:
+        if category:
             stale = category_other(category)
             if label_listed(labels, stale):
                 remove.append(stale)
-            gh_or_die(relabel, self.gh.issue_relabel, n, add=add, remove=remove)
+        if not self.triage_comment_posted(issue, path):
+            gh_or_die("comment on issue #" + issue, self.triage_comment_post, issue, path)
+        gh_or_die("relabel issue #" + issue, self.gh.issue_relabel, n,
+                  add=add_names, remove=remove)
+        close = "close issue #" + issue
+        if outcome == "close-fixed":
+            gh_or_die(close, self.gh.issue_close, n, reason=COMPLETED)
+        elif outcome == "wontfix":
+            gh_or_die(close, self.gh.issue_close, n, reason="not planned")
         return 0
 
     def outcome_labels(self, outcome: str, category: str) -> List[FilingLabel]:

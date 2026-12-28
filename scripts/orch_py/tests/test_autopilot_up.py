@@ -350,6 +350,32 @@ def test_the_probe_reads_what_the_liveness_module_writes(probe_sent, tmp_path, l
     assert sorted(probed.split("\n")[:-1]) == ["41 review", "51 pickup", "52 ?"]
 
 
+@needs_proc
+@pytest.mark.parametrize("log_offsets, phase", [
+    pytest.param({"spec": -60}, "?", id="only-an-earlier-sessions-log"),
+    pytest.param({"spec": -60, "review": 60}, "review", id="its-own-log-beside-an-earlier-one"),
+    pytest.param({"review": 0}, "review", id="a-log-changed-with-the-record"),
+])
+def test_the_probe_takes_no_phase_from_a_log_older_than_the_run_record(
+        probe_sent, tmp_path, live_pid, log_offsets, phase):
+    """<log_offsets> maps each log's phase to its last change, in seconds from
+    the run record's."""
+    from orch import liveness
+
+    clone = tmp_path / "aged-clone"
+    clone.mkdir()
+    assert liveness.run_begin(str(clone), "61", live_pid, dict(os.environ))
+    recorded = 1767225600
+    os.utime(Path(liveness.run_dir(str(clone))) / "61.pid", (recorded, recorded))
+    for log_phase, offset in log_offsets.items():
+        changed = recorded + offset
+        log = Path(liveness.log_path(str(clone), "61", log_phase, lambda: changed))
+        log.write_text("")
+        os.utime(log, (changed, changed))
+
+    assert run_probe(probe_sent.argv[-1], clone) == "61 %s\n" % phase
+
+
 @pytest.fixture
 def side(tmp_path, docker):
     """A plugin checkout holding .env.side alone, whose project's container

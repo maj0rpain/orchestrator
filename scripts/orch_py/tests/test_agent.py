@@ -15,7 +15,8 @@ from collections import Counter
 
 import pytest
 
-from conftest import STEP_ROWS, died_of, file_texts, fresh_loaded, git_repo, opens_tally
+from conftest import (STEP_ROWS, died_of, file_texts, fresh_loaded, git_repo, opens_tally,
+                      seed_common_dir)
 from orch import agent, junie_session
 from orch.cli import run_context
 from orch.git import Git
@@ -1048,7 +1049,7 @@ def test_set_and_clear_skip_trailing_sync_on_config_error(root, fake_tree, capsy
         toplevel=str(root),
         config_write_fails=[("local", "orchestrator.junie.effort.implementer")],
     )
-    git_set.seed("git_common_dir", answer=str(root / ".git"))
+    seed_common_dir(git_set, root)
     assert orch_agent(
         git_set, "set", "implementer", "--host", "junie", "--model", "gpt-5", "--effort", "high",
         plugin_root=str(fake_tree),

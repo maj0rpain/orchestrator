@@ -94,6 +94,15 @@ def page_shown(machine):
     return json.loads(ran.stdout)
 
 
+@pytest.mark.parametrize("state, line", [
+    ("held", "main: held, its CI is failing: a check with no name, 1 min"),
+    ("ci", "main: waiting for CI, its CI is failing: a check with no name, 1 min")])
+def test_a_base_whose_only_failed_check_is_nameless_says_so(machine, state, line):
+    queue_put(machine, "shop", work=[works(state, failing=[""])])
+
+    assert line in page_shown(machine)["#merge_queue ul"]["lines"]
+
+
 def test_an_over_long_blocker_is_text_beside_a_linked_one(machine):
     machine.status("shop", up_next=[
         upcoming(5, reason="blocked", blockers=["#3", "#" + OVER_LONG])])

@@ -32,7 +32,8 @@ from orch.merge_settle import LastMerge, base_settled, settle_start
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
 from orch.merge_wait import ON_PR, ON_SYNC, wait_end, wait_start, wait_started_and_over
 from orch.queue_look import LookRecord, WaitedPr
-from orch.queue_work import WorkState
+from orch.queue_status import QueueStatus
+from orch.queue_work import BaseWork, WorkState
 from orch.standing import STANDING_MERGE_PHASE, OpeningStop
 from orch.tick_step import (Tick, hit_conflict_sync_request, step_claim, step_claim_release,
                             step_stop, still_due, sync_unfinished)
@@ -47,9 +48,9 @@ LEFT_IN = {Move.WAIT_LIMITED: WorkState.CI, Move.SYNC: WorkState.SYNCING,
 class QueueRun(NamedTuple):
     """What the steps of one tick's merge queue share: the <tick>, whose label check they
     run before the claim of a step on a PR alone and before a sync request, not before the
-    claims for the merge of a merge batch, and whose status file's queue they tell of the
-    queue, what each open batch PR holds, each PR they merge and what they leave each base
-    in (QueueStatus.work_on); the <approver> that found the PRs approved; the <grace>, in
+    claims for the merge of a merge batch, and whose status file's queue (queue_status) they
+    tell of the queue, what each open batch PR holds, each PR they merge and what they leave
+    each base in (work_on); the <approver> that found the PRs approved; the <grace>, in
     seconds, a PR with no checks is waited for; the most PRs a merge batch holds,
     <batch_limit>, 1 for no batches; and what is <left> to look at before the next tick, a
     record of this run's own, in which the steps fill in the PRs or batch PRs waited for
@@ -62,6 +63,15 @@ class QueueRun(NamedTuple):
     batch_limit: int
     left: LookRecord
 
+    @property
+    def queue_status(self) -> QueueStatus:
+        """What the tick's status file tells of the merge queue."""
+        return self.tick.status.queue
+
+    def work_on(self, base: str) -> BaseWork:
+        """What the steps tell of the work they leave on <base>."""
+        return self.queue_status.work_on(base)
+
 
 def pr_in_session(run: QueueRun, pr: QueuedPr) -> bool:
     """Whether the issue of <pr> is claimed or running, or an earlier session of
@@ -73,7 +83,7 @@ def pr_in_session(run: QueueRun, pr: QueuedPr) -> bool:
 def turn_unjudged(run: QueueRun, pr: Union[QueuedPr, BatchPr], failed: GhFailed) -> None:
     """Says that a read of <pr>, whose turn it is, <failed>, so that its queue
     waits."""
-    run.tick.status.queue.work_on(pr.base).not_judged()
+    run.work_on(pr.base).not_judged()
     warn("PR #%d: could not judge its turn: %s - the merge queue of %s waits for the next tick"
          % (pr.number, gh_reason(failed.stderr), pr.base))
 
@@ -82,7 +92,7 @@ def pr_left_in(run: QueueRun, pr: QueuedPr, state: WorkState) -> None:
     """Tells <run>'s status that <pr>, which has the turn alone, is left in
     <state>."""
     fix = run.tick.readings.breakages.is_fix(pr.issue, pr.base)
-    run.tick.status.queue.work_on(pr.base).prs_in(state, [pr], fix=fix)
+    run.work_on(pr.base).prs_in(state, [pr], fix=fix)
 
 
 class MergeEnd(NamedTuple):
@@ -114,7 +124,7 @@ def merge_at_head(run: QueueRun, pr: Union[QueuedPr, BatchPr]) -> MergeEnd:
         settle_start(tick_run.main, pr.base,
                      LastMerge(int(tick_run.ap.clock()), answer.commit))
         run.left.settling.add(pr.base)
-        run.tick.status.queue.work_on(pr.base).merged_into()
+        run.work_on(pr.base).merged_into()
         stdout_write("PR #%d: merged into %s at %s\n" % (pr.number, pr.base, pr.head))
         return MergeEnd(True)
     if answer.head_moved:
@@ -135,7 +145,7 @@ def front_merge(run: QueueRun, pr: QueuedPr, tip: str) -> str:
     end = merge_at_head(run, pr)
     if end.merged:
         wait_end(tick_run.main, pr.number, pr.head)
-        run.tick.status.queue.prs_merged([pr.flow_pr()], int(tick_run.ap.clock()), None)
+        run.queue_status.prs_merged([pr.flow_pr()], int(tick_run.ap.clock()), None)
     return end.refusal
 
 
@@ -185,7 +195,7 @@ def sync_free(run: QueueRun, base: str) -> bool:
         run.left.settling.discard(base)
         return True
     run.left.settling.add(base)
-    run.tick.status.queue.work_on(base).unsettled()
+    run.work_on(base).unsettled()
     return False
 
 

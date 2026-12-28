@@ -196,33 +196,19 @@ def test_advance_refuses_at_spec_with_no_spec_handoff_leaving_the_phase(root, se
     assert state_of(root) == "spec"
 
 
-def test_advance_refuses_an_invalid_handoff_printing_its_fail_lines(root, seed, capsys):
+@pytest.mark.parametrize("text, fail_line", [
+    ("## Spec issue\n\n\n## Host fallbacks\nNone.\n", "FAIL  empty section: ## Spec issue\n"),
+    ("## Host fallbacks\nNone.\n", "FAIL  missing section: ## Spec issue\n"),
+    ("## Spec issue\n#7\n\n## Host fallbacks\nNone.\n\n## Spec issue\n#7\n",
+     "FAIL  repeated section: ## Spec issue\n"),
+], ids=["empty", "missing", "repeated"])
+def test_advance_refuses_an_invalid_handoff_printing_its_fail_line_leaving_the_phase(
+        root, seed, capsys, text, fail_line):
     flow(root, "spec")
-    path = handoff(root, "02-spec.md")
-    path.parent.mkdir(parents=True)
-    path.write_text("## Spec issue\n\n\n## Host fallbacks\nNone.\n")
+    path = write(root, ".orchestrator/handoff/02-spec.md", raw=text)
 
     assert died_of(capsys, lambda: orch_phase(root, seed, "advance")) == (
-        1, "FAIL  empty section: ## Spec issue\n",
-        "orch: %s is not valid - fix it, then run phase advance again; the flow stays at spec\n"
-        % path)
-    assert state_of(root) == "spec"
-    path.write_text("## Host fallbacks\nNone.\n")
-
-    assert died_of(capsys, lambda: orch_phase(root, seed, "advance"))[1] == \
-        "FAIL  missing section: ## Spec issue\n"
-    assert state_of(root) == "spec"
-
-
-def test_advance_refuses_a_handoff_with_a_repeated_required_section_leaving_the_phase(
-        root, seed, capsys):
-    flow(root, "spec")
-    path = handoff(root, "02-spec.md")
-    path.parent.mkdir(parents=True)
-    path.write_text("## Spec issue\n#7\n\n## Host fallbacks\nNone.\n\n## Spec issue\n#7\n")
-
-    assert died_of(capsys, lambda: orch_phase(root, seed, "advance")) == (
-        1, "FAIL  repeated section: ## Spec issue\n",
+        1, fail_line,
         "orch: %s is not valid - fix it, then run phase advance again; the flow stays at spec\n"
         % path)
     assert state_of(root) == "spec"

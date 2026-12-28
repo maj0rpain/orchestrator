@@ -618,9 +618,9 @@ def pr_release(args: List[str], cmd: CheckoutRun) -> Optional[int]:
     # The read leaves out a number that is no issue, a PR's among them, so only a
     # still-open issue gets a Closes line. It makes no request when nothing is
     # referenced, and a failed one dies under --force too.
-    read = gh_or_die("read the state of the referenced issues",
-                     cmd.adapters.gh().issues_state_labels, refs)
-    issues = [n for n in refs if n in read and read[n][0] == "OPEN"]
+    answered = gh_or_die("read the state of the referenced issues",
+                         cmd.adapters.gh().issues_state_labels, refs)
+    issues = [n for n in refs if n in answered and answered[n][0] == "OPEN"]
     if not issues and not force:
         since = " since release PR #%d was opened" % last.number if last else ""
         die("nothing to close: no PR merged into %s%s refers to a still-open issue"
