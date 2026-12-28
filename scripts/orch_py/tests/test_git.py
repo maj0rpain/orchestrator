@@ -14,9 +14,9 @@ import pytest
 from conftest import (FLAG_ECHOED, GLOBAL_CONFIG, TOP_LEVEL_LOOKUP, CountingGit, ReadCountingGit,
                       am_stopped, append_git_config, commit_of, committed, common_dir_git,
                       conflict_edits, copied_origin,
-                      died_of, exclude_orchestrator, fresh_loaded, git_argv, git_bytes,
-                      git_identity, git_repo, origin_clone, run_git, run_git_failing, stopped_am,
-                      tip, worktree_add, wrapped_git, write_staged, wt_dir)
+                      died_of, exclude_orchestrator, flag_answering_git, fresh_loaded, git_argv,
+                      git_bytes, git_identity, git_repo, origin_clone, run_git, run_git_failing,
+                      stopped_am, tip, worktree_add, wrapped_git, write_staged, wt_dir)
 from orch.checkout import BoundCheckout
 from orch.git import (Git, GitFailure, RefCommit, Worktree, cannot_start_refusal, git_push_reason,
                       git_push_ref_held, git_reason)
@@ -1374,10 +1374,8 @@ def test_a_bound_worktree_s_absolute_git_dir_reads_the_same_from_a_real_repo_and
 
 def test_a_git_dir_flag_git_echoes_is_no_git_dir(read_only_worked, tmp_path):
     # A git older than 2.13 does not know the flag: it prints it and exits 0.
-    git, _ = wrapped_git(
-        tmp_path,
-        'case "$*" in *--absolute-git-dir*) echo --absolute-git-dir; exit 0;; esac\n'
-        'exec "$REAL" "$@"', cwd=read_only_worked)
+    git = flag_answering_git(
+        tmp_path, "--absolute-git-dir", ["--absolute-git-dir"], cwd=read_only_worked)
 
     assert git.absolute_git_dir() is None
 
