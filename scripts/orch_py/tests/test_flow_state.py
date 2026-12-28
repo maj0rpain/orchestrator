@@ -45,15 +45,17 @@ def test_a_state_file_nested_too_deep_is_a_failed_read(tmp_path):
     assert flow_state_get_many(str(state), ["slug"]) is None
 
 
-def test_a_number_of_5000_digits_reads_as_its_digits_before_and_after_a_write(tmp_path):
+@pytest.mark.parametrize("number", ["9" * 5000, "1e999", "-1e999"],
+                         ids=["5000-digits", "1e999", "minus-1e999"])
+def test_a_number_too_large_reads_as_its_text_before_and_after_a_write(tmp_path, number):
     state = tmp_path / "state.json"
-    # Written as text: json.dumps refuses so long an integer.
-    state.write_text('{"phase":"plan","budget":%s}' % ("9" * 5000))
+    # Written as text: json.dumps writes no such number.
+    state.write_text('{"phase":"plan","budget":%s}' % number)
 
-    assert flow_state_get_many(str(state), ["budget"]) == {"budget": "9" * 5000}
+    assert flow_state_get_many(str(state), ["budget"]) == {"budget": number}
     assert phase_write_try(str(state), "review") is True
     assert flow_state_get_many(str(state), ["phase", "budget"]) == {
-        "phase": "review", "budget": "9" * 5000}
+        "phase": "review", "budget": number}
 
 
 def test_a_missing_state_file_is_a_failed_read(tmp_path):

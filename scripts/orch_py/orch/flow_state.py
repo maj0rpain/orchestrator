@@ -221,18 +221,30 @@ def _state_int(text: str) -> Union[int, str]:
     return text if value is None else value
 
 
+def _state_float(text: str) -> Union[float, str]:
+    """The JSON number <text>, one with a point or an exponent, for json.loads's
+    parse_float: <text> itself when it is too large for a float, as _state_int
+    gives an integer too long, so that no write stores an infinity."""
+    # Deferred: the hooks load this module, and a state file rarely holds a float.
+    import math
+
+    value = float(text)
+    return text if math.isinf(value) else value
+
+
 def _state_object(path: str) -> Optional[Dict[str, Any]]:
     """The JSON object the state file at <path> holds, read as bytes and
     decoded as UTF-8 with any bad byte replaced, its integers as _state_int
-    reads them. None when there is no file or it cannot be read, or when it
-    is not exactly one JSON object (null, an array, truncated JSON, trailing
-    text, a second value or a NaN or Infinity included)."""
+    and its other numbers as _state_float reads them. None when there is no
+    file or it cannot be read, or when it is not exactly one JSON object
+    (null, an array, truncated JSON, trailing text, a second value or a NaN or
+    Infinity included)."""
     import json
 
     try:
         with open(path, "rb") as f:
             state = json.loads(f.read().decode("utf-8", "replace"), parse_int=_state_int,
-                               parse_constant=_refuse_constant)
+                               parse_float=_state_float, parse_constant=_refuse_constant)
     except (OSError, ValueError, RecursionError):
         # A text nested too deep is a RecursionError.
         return None
