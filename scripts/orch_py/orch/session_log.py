@@ -46,9 +46,10 @@ REPLY_MAX = 500
 class SessionLog(NamedTuple):
     """What a session log says: whether the session stopped on a usage
     limit; the reset it named (None when none); the five-hour window's
-    resetsAt when its utilization is 0.9 or more (else None); and the last
-    result event's text as one line, cut to REPLY_MAX characters with "…"
-    appended ("" when it has none)."""
+    reset (logged_reset of its resetsAt, None when it names none) when its
+    utilization is 0.9 or more (else None); and the last result event's text
+    as one line, cut to REPLY_MAX characters with "…" appended ("" when it
+    has none)."""
 
     limited: bool
     reset: Optional[int]
@@ -183,8 +184,9 @@ def log_warn(log: str, message: str) -> None:
 def session_log_read(path: str, now: float) -> SessionLog:
     """Reads the session log at <path> in one pass. The last
     rate_limit_event decides first: a window whose status is neither
-    allowed nor allowed_warning is a limit stop at the latest resetsAt among
-    such windows, or at none. Only without one is the text read - the lines
+    allowed nor allowed_warning is a limit stop at the latest reset among
+    such windows (logged_reset of each resetsAt), or at None when none of
+    them names one. Only without such a window is the text read - the lines
     that do not parse as JSON in log order, then the last result event's
     text, never an assistant message or a tool result - and the last
     usage-limit message in it decides the reset, a `resets <time>` one read
