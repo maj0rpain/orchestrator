@@ -64,7 +64,7 @@ class Picker(Ticker):
         worktree added at it and its git folder made as git makes it. Its
         path."""
         path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
-        gitdir = Path(self.main) / "git-dir" / "worktrees" / name
+        gitdir = Path(self.main) / ".git" / "worktrees" / name
         main_git = self.git.at(self.main)
         main_git.seed("fetch_branch", "main", answer=None)
         main_git.seed("worktree_add_detached", path, "refs/remotes/origin/main", answer=None)
@@ -106,7 +106,7 @@ class Picker(Ticker):
 
         path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
         with open(os.path.join(path, ".git"), "w") as f:
-            f.write("gitdir: %s/git-dir/worktrees/%s\n" % (self.main, name))
+            f.write("gitdir: %s/.git/worktrees/%s\n" % (self.main, name))
         self.clone.worktrees.append(Worktree(path, None))
         return path
 
