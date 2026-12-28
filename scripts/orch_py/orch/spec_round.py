@@ -412,7 +412,8 @@ class Round:
         """The writes applied.log records, joined for a message, or "nothing"
         when none landed - each line a newline ends. An applied.log that
         exists but cannot be read gives `unknown (could not read <log>)`:
-        this text only words another death, so it never dies itself."""
+        this text only words another message, a death or a warning, so it
+        never dies itself."""
         log = self.path(ROUND_APPLIED_LOG)
         text = read_raw(log)
         if text is None and os.path.exists(log):

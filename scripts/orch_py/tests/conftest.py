@@ -1099,8 +1099,9 @@ def run_git_failing(root, *args):
 
 
 def post_checkout(clone, script):
-    """A failing post-checkout hook of the clone, running <script> in the new
-    worktree first: the hook's Path, for a test that takes it away again."""
+    """A post-checkout hook of the clone that runs <script> in the new worktree
+    and then fails, unless <script> exits first, as one that ends in `exit 0`
+    does: the hook's Path, for a test that takes it away again."""
     hook = clone / ".git" / "hooks" / "post-checkout"
     hook.parent.mkdir(exist_ok=True)
     hook.write_text("#!/bin/sh\necho 'hook says no' >&2\n%s\nexit 1\n" % script)
