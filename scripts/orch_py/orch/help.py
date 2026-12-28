@@ -95,9 +95,11 @@ orch.sh - deterministic operations for the orchestrator flow
   autopilot candidates [<n>... | --all | --limit <k>]
                               one line per issue, `<n> eligible none|move|
                               override` or `<n> skip <reason>`: whether a
-                              quick autopilot may send it. A blocked issue's
-                              eligible line ends in its open blockers,
-                              ` waits #<m>[,#<m>...]`. Writes nothing
+                              quick autopilot may send it. A number that is no
+                              issue, a PR's included, is `skip missing`. A
+                              blocked issue's eligible line ends in its open
+                              blockers, ` waits #<m>[,#<m>...]`. Writes
+                              nothing
   autopilot merge (<n>... | --all)
                               approve autopilot PRs for merging, each <n> an
                               issue or a PR number, --all every eligible PR of
@@ -1380,16 +1382,18 @@ orch.sh - deterministic operations for the orchestrator flow
                               AI disclaimer and close it as a duplicate of the
                               bundle (gh 2.102 or newer), keeping its labels.
                               Every member is checked first, nothing written
-                              on a refusal: open, a filed review:<severity>,
-                              exactly one of ready-for-agent and
-                              ready-for-human, none of needs-triage,
-                              needs-info and wontfix; at least 2 for a new
-                              bundle. --state may not be ready-for-agent with
-                              a ready-for-human member, nor --category
-                              enhancement with a bug member. A member failure
-                              dies naming the members left open (or not
-                              confirmed closed, where the close may have
-                              landed) and the --into command that resumes.
+                              on a refusal: an issue of the repo (a PR's
+                              number is refused), open, a filed
+                              review:<severity>, exactly one of
+                              ready-for-agent and ready-for-human, none of
+                              needs-triage, needs-info and wontfix; at least
+                              2 for a new bundle. --state may not be
+                              ready-for-agent with a ready-for-human member,
+                              nor --category enhancement with a bug member.
+                              A member failure dies naming the members left
+                              open (or not confirmed closed, where the close
+                              may have landed) and the --into command that
+                              resumes.
                               --into <B>: close the members into the open
                               finding-bundle issue B, never editing it, nor
                               commenting a member twice; a member already

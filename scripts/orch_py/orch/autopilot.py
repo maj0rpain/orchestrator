@@ -57,12 +57,15 @@ the plan file once and posts the text it checked, where bash read the file again
 for the post, so a file changed since the check was posted unchecked, and one
 gone or unreadable by then left a plan comment with no plan in it. (7) An
 eligible `candidates` line ends in ` waits ` and the issue's open blockers,
-where bash's ended at the verdict; a named issue's blockers take a read of their
-own, whose failure is a death bash did not have; `--all` and `--limit` take each
-issue's authorship, parent and blockers from the one listing, so bash's deaths
-over the trust check or the parent read of a listed issue are gone; and a parent
-in another repository is warned of and counts as none, where bash skipped its
-issue as a ticket. (8) `questions` also lists an issue at orch:done stopped by
+where bash's ended at the verdict; the state and labels of the issues named come
+from one read, whose failure dies `gh could not read the state and labels of the
+named issues: <reason>`, where bash read each issue on its own and named the one
+that failed; a PR's number is `skip missing`, where bash read it as an issue; a
+named issue's blockers take a read of their own, whose failure is a death bash
+did not have; `--all` and `--limit` take each issue's authorship, parent and
+blockers from the one listing, so bash's deaths over the trust check or the
+parent read of a listed issue are gone; and a parent in another repository is
+warned of and counts as none, where bash skipped its issue as a ticket. (8) `questions` also lists an issue at orch:done stopped by
 the merge queue, over its PR's CI or over its green base, where bash listed one
 stopped by a sync alone, and it skips an issue of no flow before it reads its
 comments, where bash read them, a failed read ending the verb. (9) `reply`
@@ -205,8 +208,7 @@ from orch.flow_state import (flow_state_file, flow_state_get_many, require_state
                              state_write_many)
 from orch.gh import (COMPLETED, LABEL_READ_LIMIT, POOL_NAMES, CandidateRow, ClaimRow, FlowRow,
                      GhFailed, OpenPr, Pool, StateRow, adapter_of, any_labels_phrase, claim_ref,
-                     gh_die, gh_issue_not_found, gh_or_die, gh_reason, label_drifted,
-                     label_listed, pools_parse)
+                     gh_die, gh_or_die, gh_reason, label_drifted, label_listed, pools_parse)
 from orch.git_helpers import config_scope_read_or_die
 from orch.handoff import (AUTOPILOT_HEADING, HandoffRule, autopilot_block_values,
                           handoff_comment_missing, handoff_comment_post, handoff_report,
@@ -539,26 +541,24 @@ def start_verb(ap: Autopilot, issue: str, plan_file: str) -> int:
     return 0
 
 
-def verdict(gh, triage, n: int, row: Optional[CandidateRow] = None) -> str:
+def verdict(gh, triage, n: int, row: Optional[CandidateRow],
+            named: Optional[Tuple[str, List[str]]]) -> str:
     """The quick autopilot's verdict on issue #n, bash autopilot_verdict:
     `eligible <none|move|override>` or `skip <reason>`, the first exclusion
-    in the fixed order (closed, missing, untrusted, phase, wontfix,
+    in the fixed order (missing, closed, untrusted, phase, wontfix,
     needs-info, ticket, untriaged-finding). A listed <row> carries every
-    field the verdict reads, so it reads nothing. With no row the issue is
-    read on its own - its state and labels, then its authorship, then its
-    parent, each only once the exclusions before it let the issue through -
-    and only it can be `missing`, on gh's not-found reason. <triage> names
-    the repo's triage labels. Writes nothing; dies on any other failed
-    read."""
+    field the verdict reads, so it reads nothing. With no row the issue was
+    named, and <named> is its state and labels as already read, None where
+    GitHub holds no issue of that number, which is `missing`; its authorship,
+    then its parent, are read on their own, each only once the exclusions
+    before it let the issue through. <triage> names the repo's triage labels.
+    Writes nothing; dies on a failed read."""
     if row is not None:
         return verdict_from(triage, row.state, row.labels,
                             lambda: authorship_check(row.authorship), lambda: row.parent)
-    try:
-        state, labels = gh.issue_state_labels(n)
-    except GhFailed as failed:
-        if gh_issue_not_found(failed.stderr):
-            return "skip missing"
-        die("could not read issue #%d: %s" % (n, gh_reason(failed.stderr)))
+    if named is None:
+        return "skip missing"
+    state, labels = named
     return verdict_from(triage, state, labels, lambda: trust_read(gh, n),
                         lambda: gh_or_die("read issue #%d's parent" % n, gh.issue_parent, n))
 
@@ -609,17 +609,22 @@ def waits_ending(gh, n: int, row: Optional[CandidateRow]) -> str:
 
 def candidates_verb(ap: Autopilot, mode: str, limit: int, issues: List[int]) -> int:
     """`autopilot candidates`: one line per issue, `<n> <verdict>` - the
-    issues named, in the order named, each read on its own; or with --all
-    and --limit <k> every open issue, oldest first, from one listing whose
-    rows carry every field each line reads, so no issue is read on its
-    own, --limit keeping the first k eligible lines. An eligible issue's line
-    ends in ` waits ` and its open blockers, where it has any. Every read
-    comes before the first line is printed, so a failed read leaves no
-    partial list. It writes nothing."""
+    issues named, in the order named, a repeated one each time, their state
+    and labels from one read asking for each number once, the rest of each
+    read on its own; or with --all and --limit <k> every open issue, oldest
+    first, from one listing whose rows carry every field each line reads, so
+    no issue is read on its own, --limit keeping the first k eligible lines.
+    An eligible issue's line ends in ` waits ` and its open blockers, where
+    it has any. Every read comes before the first line is printed, so a
+    failed read leaves no partial list. It writes nothing."""
     gh = ap.gh_of()
     triage = TriageLabels(lambda: ap.root)
     rows: Mapping[int, CandidateRow] = {}
-    if mode != "named":
+    answered: Mapping[int, Tuple[str, List[str]]] = {}
+    if mode == "named":
+        answered = gh_or_die("read the state and labels of the named issues",
+                             gh.issues_state_labels, list(dict.fromkeys(issues)))
+    else:
         listed = gh_or_die("list the open issues", gh.issues_open_candidate_rows)
         issues = [row.number for row in listed]
         rows = {row.number: row for row in listed}
@@ -628,7 +633,7 @@ def candidates_verb(ap: Autopilot, mode: str, limit: int, issues: List[int]) -> 
         if mode == "limit" and eligible >= limit:
             break
         row = rows.get(n)
-        answer = verdict(gh, triage, n, row)
+        answer = verdict(gh, triage, n, row, answered.get(n))
         ending = ""
         if answer.startswith("eligible"):
             eligible += 1

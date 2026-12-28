@@ -5,7 +5,7 @@ run(argv, context) takes the arguments after `finding-triage`, as orch.sh hands
 them on, and returns the exit code; a usage error, a refusal or a failed gh call
 dies through orch.common.die, every death exit 1. Every verb keeps the bash
 noun's usage lines, the order it checks its arguments in, its stdout and its
-`orch:` messages, with seven exceptions. A new bundle reads every member before
+`orch:` messages, with eight exceptions. A new bundle reads every member before
 its stricter state and category checks, so of two failing members the later
 one's member check can be the error named. A new bundle reads no member's
 comments, so it prints none of that read's notices - the untrusted-authors
@@ -23,7 +23,13 @@ fetch origin/<branch>` when that failed. And apply and a new bundle create the
 repo's label for the outcome or state they are about to apply where the repo
 lacks it, where bash died at the relabel or the create; so an apply that adds
 only that label reads the repo's labels first, and dies when the read fails,
-where bash read none.
+where bash read none. And bundle, new or resumed, reads the state and labels of
+all its members in one read, where bash read each on its own: a failed read dies
+`gh could not read the state and labels of the members: <reason>`, naming no
+member; a member that is no issue of the repo, a PR's number among them, dies
+`#<m> is not an issue of this repo`; and a member named twice is refused before
+that read, so of a repeated member and another failing one the repeated one is
+the error named.
 
 The scan reads what became of each finding's lines through a Lines fate
 function it is handed - orch.lines_fate's own unless a test hands in another -
@@ -362,18 +368,25 @@ class FindingTriage:
         self, members: List[str], done: Optional[Callable[[str], bool]] = None,
     ) -> List[Tuple[str, List[str]]]:
         """Each member still to close into the bundle, with its labels, in
-        the order given. Dies, before any write, on a member named twice, on
-        a read gh fails, on a member that is not open - unless <done> says it
-        is already closed into the bundle, when it is skipped - and on a
-        member bundle_member_check refuses."""
-        pending: List[Tuple[str, List[str]]] = []
+        the order given. Dies, before any write, on a member named twice,
+        then on a failure of the one read that answers them all, then member
+        by member: on one GitHub holds no issue for, a PR's number among
+        them, on one that is not open - unless <done> says it is already
+        closed into the bundle, when it is skipped - and on one
+        bundle_member_check refuses."""
         seen = set()
         for m in members:
             if m in seen:
                 die("issue #%s is named twice" % m)
             seen.add(m)
-            member_state, labels = gh_or_die("read issue #" + m, self.gh.issue_state_labels,
-                                             int(m), hint=UNTOUCHED)
+        answered = gh_or_die("read the state and labels of the members",
+                             self.gh.issues_state_labels, [int(m) for m in members],
+                             hint=UNTOUCHED)
+        pending: List[Tuple[str, List[str]]] = []
+        for m in members:
+            if int(m) not in answered:
+                die("#%s is not an issue of this repo - %s" % (m, UNTOUCHED))
+            member_state, labels = answered[int(m)]
             if member_state != "OPEN":
                 if done is not None and done(m):
                     continue
