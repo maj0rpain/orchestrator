@@ -21,8 +21,8 @@ import pytest
 from conftest import (API_LIMIT, EXCLUDE_LINES, GH_502, CountingGit, ReadCountingGit,
                       SideCheckouts, comments_answer, died_of, exclude_of, exclude_orchestrator,
                       git_repo, hold_flow, labels_doc, linked_worktree, opens_tally, read_only,
-                      record, run_git, sha_of, unreadable, write, write_files,
-                      write_labels_doc, wt_path)
+                      record, run_git, seed_common_dir, sha_of, unreadable, write,
+                      write_files, write_labels_doc, wt_path)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.cli import run_context
@@ -68,11 +68,10 @@ def checkout_git(tmp_path, origin=ORIGIN, origin_head=None, exclude=EXCLUDE_LINE
     for name in ("main", "develop", "trunk"):
         git.seed("is_branch_name", name, answer=True)
     git.seed("origin_head_branch", answer=origin_head)
-    common = tmp_path / ".git"
-    (common / "info").mkdir(parents=True, exist_ok=True)
+    seed_common_dir(git, tmp_path)
+    exclude_of(tmp_path).parent.mkdir(exist_ok=True)
     if exclude is not None:
         exclude_of(tmp_path).write_text(exclude)
-    git.seed("git_common_dir", answer=str(common))
     git.at(str(tmp_path)).seed("dirty_paths", answer=[])
     git.seed("worktree_list", answer=[Worktree(str(tmp_path), "main")])
     return git
