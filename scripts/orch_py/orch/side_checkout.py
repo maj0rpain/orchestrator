@@ -36,11 +36,16 @@ its path, its folder deleted by hand or not, save a worktree add would finish
 (the fifth departure): the name for a picked-up issue moves on past it, and
 add refuses it, naming the commands that clear the record of one whose folder
 is gone, where bash read the disk alone and left git to refuse the path.
-Fourth, the merged-PR close (side_checkout_close_missed) reads a flow's
-recorded PR as a number: one that is no plain number, on an open issue, is
-warned of by its value and its issue, where bash printed
-close_missed_finish's usage line, and one written with leading zeros is named
-without them in the warnings about its read, where bash kept it as written.
+Fourth, the merged-PR close reads the states of all the finished checkouts'
+issues in one call before the first removal (missed_closes), where bash read
+each at its checkout's turn: a failed read gives one warning naming every
+issue and no close runs, an issue GitHub does not hold is warned of at its
+checkout's turn, and one the sweep already closed is not tried again. It also
+reads a flow's recorded PR as a number (side_checkout_close_missed): one that
+is no plain number, on an open issue, is warned of by its value and its issue,
+where bash printed close_missed_finish's usage line, and one written with
+leading zeros is named without them in the warnings about its read, where bash
+kept it as written.
 Fifth, add finishes an unfinished add, where bash refused its path, and
 refuses a name another run is still adding; the name for a picked-up issue
 follows it in both.
@@ -55,8 +60,8 @@ import os
 import sys
 import time
 from contextlib import contextmanager, redirect_stdout
-from typing import (Callable, Iterator, List, Mapping, NamedTuple, NoReturn, Optional, Sequence,
-                    Tuple)
+from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, NoReturn, Optional,
+                    Sequence, Set, Tuple)
 
 from orch.archive import (ArchiveRefused, archive_flow, archive_refusal_dies,
                           archive_refuse_ticket_worktrees)
@@ -530,69 +535,124 @@ def _in_main_checkout(main_root: str) -> Iterator[None]:
                 pass
 
 
-def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str) -> None:
-    """The merged-PR backstop (#2477) for a checkout the sweep judged
-    finished, run before it is archived or removed. A flow's issue and PR are
-    the ones its state records; a flow-less checkout's PR is the newest merged from <branch>
-    and its issue the one a `quick/<issue>-` branch names - any other branch
-    is skipped. Reads the issue's state through gh's state-and-labels read,
-    and closes it, when open, through orch.merged_close's
-    close_missed_finish, in-process, at the run's clock's time. A recorded PR
-    that is no plain number, on an open issue, is warned of, naming the issue
-    and the recorded value, and closes nothing. <side_run> is the sweep's,
-    at the main checkout (at_main), since the sweep may already have removed
-    the checkout the command ran in. A failed read or close warns and never
-    fails the sweep: a death in the close is the close's alone.
+class MissedClose(NamedTuple):
+    """The merged-PR close of one finished checkout: <issue>, the issue the
+    checkout names, a plain number as text; <recorded>, its flow's recorded
+    PR as the state holds it, None for a flow-less checkout; <branch>, its
+    branch; and <state>, the issue's, OPEN or CLOSED as the sweep's one read
+    answered it, None where GitHub holds no such issue."""
 
-    As bash side_checkout_close_missed ran it, save the module docstring's
-    fourth departure and one of its own: a recorded issue that is no plain
-    number is passed over, where bash asked GitHub for it and warned. Two
-    more are stated at their owners: the read of a recorded PR,
-    close_missed_finish_read (orch/merged_close.py); and how its reads fail,
-    what a gh failure's reason says and an issue read whose answer does not
-    parse, the gh adapter's module docstring (orch/gh.py)."""
+    issue: str
+    recorded: Optional[str]
+    branch: str
+    state: Optional[str]
+
+
+def _issue_and_pr_named(path: str, branch: str) -> Optional[Tuple[str, Optional[str]]]:
+    """The issue the finished checkout at <path>, on <branch>, names, a plain
+    number as text, and the PR its flow recorded, as recorded. A flow's are
+    the ones its state records; a flow-less checkout's issue is the one a
+    `quick/<issue>-` branch names, with no recorded PR. None for any other
+    branch, a state that cannot be read, a flow that recorded no issue or no
+    PR, and a recorded issue that is no plain number."""
     if checkout_has_flow(path):
         state = flow_state_get_many(flow_state_file(path), ("issue", "pr"))
-        if state is None or not state["issue"] or not state["pr"]:
-            return
-        issue, recorded = state["issue"], state["pr"]
-    else:
-        issue = branch_issue_of(branch) if branch.startswith("quick/") else None
-        if issue is None:
-            return
-        recorded = None
-    # A recorded issue that is no plain number (state set refuses one, but a
-    # state file that is older or edited by hand can hold it) names no issue
-    # to read: skip it.
-    if not plain_number(issue):
-        return
+        # state set refuses an issue that is no plain number, but a state file
+        # that is older or edited by hand can hold one.
+        if state is None or not plain_number(state["issue"]) or not state["pr"]:
+            return None
+        return state["issue"], state["pr"]
+    issue = branch_issue_of(branch) if branch.startswith("quick/") else None
+    return None if issue is None else (issue, None)
+
+
+def missed_closes(gh, finished: Sequence[Tuple[str, str]]) -> Dict[str, MissedClose]:
+    """The merged-PR close of each of the <finished> checkouts, each its path
+    and branch, that names an issue (_issue_and_pr_named), by its path: every
+    issue's state read in one call of the gh adapter <gh>'s many-issue read,
+    each number asked for once, in the checkouts' order, and none made where
+    no checkout names an issue. None at all, after one warning naming each
+    issue, when the read fails or its answer does not parse, so no close runs.
+
+    The one read is the module docstring's fourth departure. One is its own:
+    a recorded issue that is no plain number is passed over, where bash asked
+    GitHub for it and warned. How the read fails, what a gh failure's reason
+    says and an answer that does not parse, is stated in the gh adapter's
+    module docstring (orch/gh.py)."""
+    named: List[Tuple[str, str, str, Optional[str]]] = []
+    for path, branch in finished:
+        names = _issue_and_pr_named(path, branch)
+        if names is not None:
+            named.append((path, branch) + names)
+    numbers = list(dict.fromkeys(int(issue) for _, _, issue, _ in named))
+    if not numbers:
+        return {}
     try:
-        state_read, _ = side_run.gh.issue_state_labels(int(issue))
+        answered = gh.issues_state_labels(numbers)
     except GhFailed as failed:
-        warn("could not read issue #%s: %s - the merged-PR close skips it"
-             % (issue, gh_reason(failed.stderr)))
-        return
-    if state_read != "OPEN":
-        return
+        warn("could not read the state of issue(s) %s: %s - the merged-PR close skips them"
+             % (", ".join("#%d" % number for number in numbers), gh_reason(failed.stderr)))
+        return {}
+    states = {number: state for number, (state, _) in answered.items()}
+    return {path: MissedClose(issue, recorded, branch, states.get(int(issue)))
+            for path, branch, issue, recorded in named}
+
+
+def side_checkout_close_missed(side_run: SideCheckoutRun, missed: MissedClose) -> bool:
+    """The merged-PR backstop (#2477) for a checkout the sweep judged
+    finished, run before it is archived or removed, on its part <missed> of
+    what missed_closes read: it makes no state read of its own. Closes the
+    issue, when open, through orch.merged_close's close_missed_finish,
+    in-process, at the run's clock's time: through the PR the flow recorded,
+    or for a flow-less checkout the newest merged from its branch. An issue
+    GitHub does not hold is warned of, and so is a recorded PR that is no
+    plain number, on an open issue, naming the issue and the recorded value;
+    either closes nothing. <side_run> is the sweep's, at the main checkout
+    (at_main), since the sweep may already have removed the checkout the
+    command ran in. A failed read or close warns and never fails the sweep: a
+    death in the close is the close's alone. Whether it closed the issue.
+
+    As bash side_checkout_close_missed ran it, save the module docstring's
+    fourth departure. Two more are stated at their owners: the read of a
+    recorded PR, close_missed_finish_read (orch/merged_close.py); and what a
+    gh failure's reason says, the gh adapter's module docstring
+    (orch/gh.py)."""
+    issue, recorded = missed.issue, missed.recorded
+    if missed.state is None:
+        warn("#%s is not an issue of this repo - the merged-PR close skips it" % issue)
+        return False
+    if missed.state != "OPEN":
+        return False
     if recorded is not None and not plain_number(recorded):
         warn("recorded PR %s of issue #%s is no PR number - the merged-PR close skips it"
              % (recorded, issue))
-        return
+        return False
     recorded_pr = None if recorded is None else int(recorded)
-    subshell(lambda: close_missed_finish(side_run.adapters, issue, recorded_pr, branch,
-                                         now=side_run.clock))
+    closed = False
+
+    def close() -> None:
+        # Kept out of the return value, which subshell reads as a status.
+        nonlocal closed
+        closed = close_missed_finish(side_run.adapters, issue, recorded_pr, missed.branch,
+                                     now=side_run.clock)
+
+    subshell(close)
+    return closed
 
 
 def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
                         reads: Optional[VerdictReads] = None) -> int:
     """`side-checkout prune`, the sweep behind /orchestrator:finish. Every
     verdict is read first, so a GitHub that cannot be read removes nothing at
-    all. Then each finished side checkout, in git's order, has its merged-PR
-    close run, its flow archived into the
-    main checkout, its worktree removed - never with force - and its local
-    branch deleted with -D, which -d would refuse for a squash merge; a
-    failure is reported, that checkout left as it stands, and the sweep
-    moves on - a side checkout with ticket worktrees left under it among
+    all. Then the states of the issues the finished checkouts name are read in
+    one call (missed_closes): when it fails, one warning is given, no
+    merged-PR close runs and the status stays as it is. Then each finished
+    side checkout, in git's order, has its merged-PR close run
+    (side_checkout_close_missed), unless the sweep already closed its issue at
+    an earlier checkout, its flow archived into the main checkout, its
+    worktree removed - never with force - and its local branch deleted with
+    -D, which -d would refuse for a squash merge; a failure is reported, that
+    checkout left as it stands, and the sweep moves on - a side checkout with ticket worktrees left under it among
     them, refused at teardown whether or not it holds a flow, its ticket
     worktrees and branch kept. The main checkout's finished flow is archived in place, its
     branch left checked out. A hand-made worktree holding a flow is reported
@@ -604,23 +664,24 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
     merged-PR closes ask GitHub for it at most once. The checkouts are listed
     through <side_run>'s git adapter; every later read of the clone the sweep
     makes itself, the merged-PR closes' included, goes through its twin at
-    the main checkout (at_main). Before the first removal the repo pin, which
-    reads origin through the adapter it was made on, resolves, and the gh
-    adapter's GitHub limit record is answered the main checkout: no read
-    runs in a checkout the sweep removed.
+    the main checkout (at_main). Before the read of the states, and so
+    before the first removal, the repo pin, which reads origin through the
+    adapter it was made on, resolves, and the gh adapter's GitHub limit record
+    is answered the main checkout: no read runs in a checkout the sweep
+    removed.
 
     As the bash noun ran it, save the module docstring's second departure, a
     flow checkout off its flow's branch left standing, its fourth, how the
-    merged-PR close reads a recorded PR, and one of its own: an archive
-    refused over ticket worktrees names each one left and the command that
-    removes it, where bash gave the refusal's first line alone. The rest are
-    stated at their owners: the wording of a refused branch delete,
-    git_reason (orch/git.py); and those of the verdict
+    merged-PR close reads the issues' states and a recorded PR, and one of its
+    own: an archive refused over ticket worktrees names each one left and the
+    command that removes it, where bash gave the refusal's first line alone.
+    The rest are stated at their owners: the wording of a refused branch
+    delete, git_reason (orch/git.py); and those of the verdict
     (side_checkout_verdict), of its reads (verdict_reads), of the teardown
     (side_checkout_archive_and_remove, and side_checkout_remove_worktree for
     a refused removal), of the archive (orch.archive's archive_flow) and of
-    the merged-PR close (side_checkout_close_missed), each in or through its
-    own docstring."""
+    the merged-PR close (missed_closes and side_checkout_close_missed), each
+    in or through its own docstring."""
     if argv:
         die(PRUNE_USAGE)
     root, clock = side_run.root, side_run.clock
@@ -668,9 +729,14 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
         # would find the main checkout through it, is answered here.
         main_run.adapters.pin.resolve()
         main_run.gh.limits.main_checkout = lambda: main_root
+        closes = missed_closes(main_run.gh, finished)
+        closed_issues: Set[int] = set()
         failed = False
         for path, branch in finished:
-            side_checkout_close_missed(main_run, path, branch)
+            missed = closes.get(path)
+            if (missed is not None and int(missed.issue) not in closed_issues
+                    and side_checkout_close_missed(main_run, missed)):
+                closed_issues.add(int(missed.issue))
             if path == main_root:
                 failed = not _archive_main_in_place(main, root, clock) or failed
                 continue
@@ -1009,8 +1075,9 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     first, --issue's number written into the marker in canonical form; the
     second, its sweep leaving standing a flow checkout off its flow's branch;
     the third, a name git still records a worktree at refused; the fourth, how
-    its sweep's merged-PR close reads a recorded PR; and the fifth, an
-    unfinished add finished and a name another run is still adding refused.
+    its sweep's merged-PR close reads the issues' states and a recorded PR; and
+    the fifth, an unfinished add finished and a name another run is still adding
+    refused.
     It has two of its own. A failed fetch of the base branch shows git's own
     error above add's refusal, where bash dropped it. And with no Repo that
     resolves, a sweep that must ask GitHub fails with the remedy and add goes

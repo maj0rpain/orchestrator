@@ -271,11 +271,11 @@ GRACE_WARNING = ("orch: issue #%d is still open: PR #%d merged less than 5 minut
 def finish(seed, issue, recorded_pr, branch, gh=None):
     """close_missed_finish on <issue>, <recorded_pr> and <branch> as
     side-checkout's sweep hands them on, against <gh> (the gh fake on
-    <seed>'s store when None), at NOW: its exit code."""
+    <seed>'s store when None), at NOW: whether it says it closed the
+    issue."""
     adapters = LookupAdapters.of(fake(seed) if gh is None else gh, checkout(), {})
-    result = merged_close.close_missed_finish(adapters, issue, recorded_pr, branch,
-                                              now=lambda: NOW)
-    return 0 if result is None else result
+    return merged_close.close_missed_finish(adapters, issue, recorded_pr, branch,
+                                            now=lambda: NOW)
 
 
 def test_a_finished_flow_closes_its_issue_through_its_recorded_pr(github, capsys):
@@ -286,7 +286,7 @@ def test_a_finished_flow_closes_its_issue_through_its_recorded_pr(github, capsys
     github.fail("adapter_issue_created_at", GH_502)
     github.fail("adapter_prs_merged_closing", GH_502)
 
-    assert finish(github, "601", 701, "orch/601-ff") == 0
+    assert finish(github, "601", 701, "orch/601-ff") is True
 
     assert capsys.readouterr() == ("", "")
     assert github.comments_of(601) == [CLOSE_COMMENT % (701, 601)]
@@ -320,7 +320,7 @@ def test_a_recorded_pr_that_should_not_close_its_issue_closes_nothing_silently(
         github, capsys, plant):
     plant(github)
 
-    assert finish(github, "614", 714, "orch/614-widget") == 0
+    assert finish(github, "614", 714, "orch/614-widget") is False
 
     assert capsys.readouterr() == ("", "")
     assert github.state_of(614) == "OPEN"
@@ -330,7 +330,7 @@ def test_a_recorded_pr_merged_inside_the_grace_period_warns_and_leaves_the_issue
         github, capsys):
     merged(github, 615, MINUTE_AGO, n=715)
 
-    assert finish(github, "615", 715, "orch/615-widget") == 0
+    assert finish(github, "615", 715, "orch/615-widget") is False
 
     assert capsys.readouterr() == ("", GRACE_WARNING % (615, 715))
     assert github.state_of(615) == "OPEN"
@@ -340,7 +340,7 @@ def test_a_recorded_fork_pr_is_dropped_and_closes_nothing(github, capsys):
     merged(github, 616, HOUR_AGO, n=716)
     github.pr_cross(716)
 
-    assert finish(github, "616", 716, "orch/616-widget") == 0
+    assert finish(github, "616", 716, "orch/616-widget") is False
 
     assert capsys.readouterr() == ("", "orch: ignored 1 PR(s) from forks for #616\n")
     assert github.state_of(616) == "OPEN"
@@ -353,11 +353,11 @@ def test_a_recorded_fork_pr_is_dropped_and_closes_nothing(github, capsys):
      " 717. (repository.pullRequest)"),
     (recorded_pr_answer_malformed, "PR #717 could not be read: a malformed line"),
 ], ids=["failed", "missing", "malformed"])
-def test_a_failed_recorded_pr_read_warns_closes_nothing_and_exits_0(
+def test_a_failed_recorded_pr_read_warns_and_closes_nothing(
         github, capsys, plant, warning):
     plant(github)
 
-    assert finish(github, "617", 717, "orch/617-widget") == 0
+    assert finish(github, "617", 717, "orch/617-widget") is False
 
     assert capsys.readouterr() == (
         "", "orch: %s - no merged-PR close for issue #617\n" % warning)
@@ -371,7 +371,7 @@ def test_a_flow_less_checkout_closes_its_issue_through_the_newest_merge_from_its
     # Newer still, but from another branch.
     merged(github, 602, "2026-06-01T11:30:00Z", n=902, head="quick/602-other")
 
-    assert finish(github, "602", None, "quick/602-fq") == 0
+    assert finish(github, "602", None, "quick/602-fq") is True
 
     assert capsys.readouterr() == ("", "")
     assert github.comments_of(602) == [CLOSE_COMMENT % (802, 602)]
@@ -382,7 +382,7 @@ def test_a_flow_less_checkout_never_closes_through_a_branch_extending_its_own(gi
     # Newer, and from a branch whose name starts with the checkout's own.
     merged(github, 604, "2026-06-01T11:30:00Z", n=804, head="quick/604-fq-2")
 
-    assert finish(github, "604", None, "quick/604-fq") == 0
+    assert finish(github, "604", None, "quick/604-fq") is True
 
     assert capsys.readouterr() == ("", "")
     assert github.comments_of(604) == [CLOSE_COMMENT % (704, 604)]
@@ -391,7 +391,7 @@ def test_a_flow_less_checkout_never_closes_through_a_branch_extending_its_own(gi
 def test_a_merge_inside_the_grace_period_warns_and_leaves_the_issue_open(github, capsys):
     merged(github, 603, MINUTE_AGO, n=703, head="quick/603-fg")
 
-    assert finish(github, "603", None, "quick/603-fg") == 0
+    assert finish(github, "603", None, "quick/603-fg") is False
 
     assert capsys.readouterr() == ("", GRACE_WARNING % (603, 703))
     assert github.state_of(603) == "OPEN"
@@ -400,17 +400,17 @@ def test_a_merge_inside_the_grace_period_warns_and_leaves_the_issue_open(github,
 def test_a_closing_list_not_naming_the_issue_closes_nothing_silently(github, capsys):
     merged(github, 609, HOUR_AGO, 99, n=709, head="quick/609-fn")
 
-    assert finish(github, "609", None, "quick/609-fn") == 0
+    assert finish(github, "609", None, "quick/609-fn") is False
 
     assert capsys.readouterr() == ("", "")
     assert github.state_of(609) == "OPEN"
 
 
-def test_a_failed_close_warns_and_still_exits_0(github, capsys):
+def test_a_failed_close_warns_and_is_answered_as_not_closed(github, capsys):
     merged(github, 607, HOUR_AGO, n=707, head="quick/607-fc")
     github.fail("adapter_issue_close", GH_502)
 
-    assert finish(github, "607", 707, "quick/607-fc") == 0
+    assert finish(github, "607", 707, "quick/607-fc") is False
 
     assert capsys.readouterr() == (
         "", "orch: could not close issue #607 after PR #707 merged: HTTP 502: Bad Gateway\n")
@@ -421,11 +421,11 @@ def test_a_failed_close_warns_and_still_exits_0(github, capsys):
                                  " Gateway"),
     ("adapter_prs_merged_closing", "could not read the merged PRs: HTTP 502: Bad Gateway"),
 ], ids=["created", "merged"])
-def test_a_failed_read_warns_closes_nothing_and_exits_0(github, capsys, failing, warning):
+def test_a_failed_read_warns_and_closes_nothing(github, capsys, failing, warning):
     merged(github, 612, HOUR_AGO, n=712, head="quick/612-fk")
     github.fail(failing, GH_502)
 
-    assert finish(github, "612", None, "quick/612-fk") == 0
+    assert finish(github, "612", None, "quick/612-fk") is False
 
     assert capsys.readouterr() == (
         "", "orch: %s - no merged-PR close for issue #612\n" % warning)
