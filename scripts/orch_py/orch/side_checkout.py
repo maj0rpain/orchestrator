@@ -535,56 +535,64 @@ def _in_main_checkout(main_root: str) -> Iterator[None]:
                 pass
 
 
-class MissedClose(NamedTuple):
-    """The merged-PR close of one finished checkout: <issue>, the issue the
-    checkout names, a plain number as text; <recorded>, its flow's recorded
-    PR as the state holds it, None for a flow-less checkout; <branch>, its
-    branch; and <state>, the issue's, OPEN or CLOSED as the sweep's one read
-    answered it, None where GitHub holds no such issue."""
+class CloseTarget(NamedTuple):
+    """What the merged-PR close of one finished checkout acts on: <issue>, the
+    issue the checkout names, a plain number as text; <recorded>, its flow's
+    recorded PR as the state holds it, None for a flow-less checkout; and
+    <branch>, its branch."""
 
     issue: str
     recorded: Optional[str]
     branch: str
+
+
+class MissedClose(NamedTuple):
+    """The merged-PR close of one finished checkout: <target>, what it acts
+    on; and <state>, the state of the target's issue, OPEN or CLOSED as the
+    sweep's one read answered it, None where GitHub holds no such issue."""
+
+    target: CloseTarget
     state: Optional[str]
 
 
-def _issue_and_pr_named(path: str, branch: str) -> Optional[Tuple[str, Optional[str]]]:
-    """The issue the finished checkout at <path>, on <branch>, names, a plain
-    number as text, and the PR its flow recorded, as recorded. A flow's are
-    the ones its state records; a flow-less checkout's issue is the one a
-    `quick/<issue>-` branch names, with no recorded PR. None for any other
-    branch, a state that cannot be read, a flow that recorded no issue or no
-    PR, and a recorded issue that is no plain number."""
+def _issue_and_pr_named(path: str, branch: str) -> Optional[CloseTarget]:
+    """The close target of the finished checkout at <path>, on <branch>. A
+    flow's issue and PR are the ones its state records; a flow-less
+    checkout's issue is the one a `quick/<issue>-` branch names. None for any
+    other branch, a state that cannot be read, a flow that recorded no issue
+    or no PR, and a recorded issue that is no plain number."""
     if checkout_has_flow(path):
         state = flow_state_get_many(flow_state_file(path), ("issue", "pr"))
         # state set refuses an issue that is no plain number, but a state file
         # that is older or edited by hand can hold one.
         if state is None or not plain_number(state["issue"]) or not state["pr"]:
             return None
-        return state["issue"], state["pr"]
+        return CloseTarget(issue=state["issue"], recorded=state["pr"], branch=branch)
     issue = branch_issue_of(branch) if branch.startswith("quick/") else None
-    return None if issue is None else (issue, None)
+    return None if issue is None else CloseTarget(issue=issue, recorded=None, branch=branch)
 
 
 def missed_closes(gh, finished: Sequence[Tuple[str, str]]) -> Dict[str, MissedClose]:
     """The merged-PR close of each of the <finished> checkouts, each its path
-    and branch, that names an issue (_issue_and_pr_named), by its path: every
-    issue's state read in one call of the gh adapter <gh>'s many-issue read,
-    each number asked for once, in the checkouts' order, and none made where
-    no checkout names an issue. None at all, after one warning naming each
-    issue, when the read fails or its answer does not parse, so no close runs.
+    and branch, that names an issue, by its path: the close target
+    _issue_and_pr_named answers for it, held whole beside its issue's state.
+    Every issue's state is read in one call of the gh adapter <gh>'s
+    many-issue read, each number asked for once, in the checkouts' order, and
+    none made where no checkout names an issue. None at all, after one warning
+    naming each issue, when the read fails or its answer does not parse, so no
+    close runs.
 
     The one read is the module docstring's fourth departure. One is its own:
     a recorded issue that is no plain number is passed over, where bash asked
     GitHub for it and warned. How the read fails, what a gh failure's reason
     says and an answer that does not parse, is stated in the gh adapter's
     module docstring (orch/gh.py)."""
-    named: List[Tuple[str, str, str, Optional[str]]] = []
+    targets: Dict[str, CloseTarget] = {}
     for path, branch in finished:
-        names = _issue_and_pr_named(path, branch)
-        if names is not None:
-            named.append((path, branch) + names)
-    numbers = list(dict.fromkeys(int(issue) for _, _, issue, _ in named))
+        target = _issue_and_pr_named(path, branch)
+        if target is not None:
+            targets[path] = target
+    numbers = list(dict.fromkeys(int(target.issue) for target in targets.values()))
     if not numbers:
         return {}
     try:
@@ -594,8 +602,8 @@ def missed_closes(gh, finished: Sequence[Tuple[str, str]]) -> Dict[str, MissedCl
              % (", ".join("#%d" % number for number in numbers), gh_reason(failed.stderr)))
         return {}
     states = {number: state for number, (state, _) in answered.items()}
-    return {path: MissedClose(issue, recorded, branch, states.get(int(issue)))
-            for path, branch, issue, recorded in named}
+    return {path: MissedClose(target=target, state=states.get(int(target.issue)))
+            for path, target in targets.items()}
 
 
 def side_checkout_close_missed(side_run: SideCheckoutRun, missed: MissedClose) -> bool:
@@ -617,7 +625,7 @@ def side_checkout_close_missed(side_run: SideCheckoutRun, missed: MissedClose) -
     recorded PR, close_missed_finish_read (orch/merged_close.py); and what a
     gh failure's reason says, the gh adapter's module docstring
     (orch/gh.py)."""
-    issue, recorded = missed.issue, missed.recorded
+    issue, recorded = missed.target.issue, missed.target.recorded
     if missed.state is None:
         warn("#%s is not an issue of this repo - the merged-PR close skips it" % issue)
         return False
@@ -633,8 +641,8 @@ def side_checkout_close_missed(side_run: SideCheckoutRun, missed: MissedClose) -
     def close() -> None:
         # Kept out of the return value, which subshell reads as a status.
         nonlocal closed
-        closed = close_missed_finish(side_run.adapters, issue, recorded_pr, missed.branch,
-                                     now=side_run.clock)
+        closed = close_missed_finish(side_run.adapters, issue, recorded_pr,
+                                     missed.target.branch, now=side_run.clock)
 
     subshell(close)
     return closed
@@ -735,7 +743,7 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
         for path, branch in finished:
             missed = closes.get(path)
             if missed is not None:
-                issue_number = int(missed.issue)
+                issue_number = int(missed.target.issue)
                 if issue_number not in closed_issues:
                     closed = side_checkout_close_missed(main_run, missed)
                     if closed:

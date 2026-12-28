@@ -140,6 +140,20 @@ class Clone(SideCheckouts):
         self.worktrees.append(Worktree(path, None))
         return path
 
+    def addable(self, name, base="main"):
+        """Side checkout <name> can be added: origin's <base> fetched, the
+        worktree added at it and its git folder made, empty, and named to the
+        git adapter. Its path, and the path of its marker file, not yet
+        written."""
+        path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
+        gitdir = self.tmp_path / ".git" / "worktrees" / name
+        main_git = self.git.at(self.main)
+        main_git.seed("fetch_branch", base, answer=None)
+        main_git.seed("worktree_add_detached", path, "refs/remotes/origin/" + base, answer=None)
+        self.git.at(path).seed("absolute_git_dir", answer=str(gitdir))
+        gitdir.mkdir(parents=True, exist_ok=True)
+        return path, gitdir / "orchestrator-side-checkout"
+
     def archived(self, slug):
         return self.tmp_path / ".orchestrator" / "archive" / ("%s-%s" % (STAMP, slug))
 
@@ -147,6 +161,13 @@ class Clone(SideCheckouts):
 @pytest.fixture
 def clone(tmp_path, seed):
     return Clone(tmp_path, seed)
+
+
+@pytest.fixture
+def state_reads_gh(clone):
+    """The gh fake on the clone's store, keeping the reads of state and labels
+    it is asked for, in order, in its `reads`."""
+    return StateReadsGh(clone.seed.store, {}, sleep=lambda _: None, reads=[])
 
 
 def side_run(clone, root, gh=None, here=None):
@@ -197,11 +218,11 @@ def test_the_noun_s_prune_runs_the_sweep(capsys, clone, monkeypatch):
         0, "removed side checkout %s\ndeleted branch quick/7-qk\n" % qk, "")
 
 
-def test_the_noun_s_add_prints_the_new_path_alone(capsys, adding, monkeypatch):
-    monkeypatch.chdir(adding.main)
-    path, marker = adding.addable("alpha")
+def test_the_noun_s_add_prints_the_new_path_alone(capsys, clone, monkeypatch):
+    monkeypatch.chdir(clone.main)
+    path, marker = clone.addable("alpha")
 
-    assert noun(capsys, adding, "add", "alpha", "--issue", "9") == (
+    assert noun(capsys, clone, "add", "alpha", "--issue", "9") == (
         0, path + "\n", "no finished side checkouts\n")
     assert marker.read_text() == "9\n"
 
@@ -253,7 +274,7 @@ def test_with_nothing_finished_the_sweep_says_so(capsys, clone):
 
 
 def test_a_checkout_whose_verdict_cannot_be_read_stops_the_sweep_before_anything_goes(
-        capsys, clone):
+        capsys, clone, state_reads_gh):
     fin = clone.quick("fin", 20, 60)
     broken = clone.quick("broken", 21, 61)
     clone.git.at(broken).seed("status",
@@ -261,17 +282,15 @@ def test_a_checkout_whose_verdict_cannot_be_read_stops_the_sweep_before_anything
     bad = clone.add("bad", "orch/bad-flow")
     (Path(bad) / ".orchestrator").mkdir()
     (Path(bad) / ".orchestrator" / "state.json").write_text('{"phase": "do')
-    reads = []
-    gh = StateReadsGh(clone.seed.store, {}, sleep=lambda _: None, reads=reads)
 
-    assert prune(capsys, clone, gh=gh) == (1, "", "".join(line + "\n" for line in [
+    assert prune(capsys, clone, gh=state_reads_gh) == (1, "", "".join(line + "\n" for line in [
         "orch: could not check %s: git status failed - cannot check the working tree:"
         " fatal: index file corrupt" % broken,
         "orch: could not check %s: could not read %s/.orchestrator/state.json" % (bad, bad),
         "orch: 2 checkout(s) could not be checked - nothing was removed",
     ]))
     assert "quick/20-fin" in clone.git.branches and os.path.isdir(fin)
-    assert reads == []
+    assert state_reads_gh.reads == []
 
 
 @pytest.mark.parametrize("operation", ["adapter_pr_state_refs", "adapter_prs_merged"])
@@ -529,7 +548,7 @@ def test_a_sweep_over_a_recorded_base_closed_issue_checkout_never_asks(capsys, t
 ], ids=["no-base-idle", "no-base-sweep-needs-it", "base-set-idle"])
 def test_add_asks_for_the_default_branch_at_most_once(capsys, tmp_path, seed, config, finished,
                                                       asks):
-    configured = Adding(tmp_path, seed, local_config=config)
+    configured = Clone(tmp_path, seed, local_config=config)
     if finished:
         configured.quick("d3", 22, 62)
     path, _ = configured.addable("d4")
@@ -539,15 +558,15 @@ def test_add_asks_for_the_default_branch_at_most_once(capsys, tmp_path, seed, co
     assert len(gh.default_asks) == asks
 
 
-def test_add_and_its_sweep_s_merged_pr_close_ask_for_the_default_branch_once(capsys, adding):
-    adding.quick("d5", 23, 63)
-    adding.seed.issue(23, "open")
-    adding.seed.pr_merged(63, HOUR_AGO, 23)
-    path, _ = adding.addable("d6")
-    gh = CountingGh(adding.seed.store, {}, sleep=lambda _: None)
+def test_add_and_its_sweep_s_merged_pr_close_ask_for_the_default_branch_once(capsys, clone):
+    clone.quick("d5", 23, 63)
+    clone.seed.issue(23, "open")
+    clone.seed.pr_merged(63, HOUR_AGO, 23)
+    path, _ = clone.addable("d6")
+    gh = CountingGh(clone.seed.store, {}, sleep=lambda _: None)
 
-    assert add(capsys, adding, "d6", gh=gh)[:2] == (0, path + "\n")
-    assert (adding.seed.state_of(23), len(gh.default_asks)) == ("CLOSED", 1)
+    assert add(capsys, clone, "d6", gh=gh)[:2] == (0, path + "\n")
+    assert (clone.seed.state_of(23), len(gh.default_asks)) == ("CLOSED", 1)
 
 
 # --- the finished sweep and add: each clone-wide fact read once ------------------
@@ -582,7 +601,7 @@ def test_records_git_cannot_read_stop_the_sweep_with_nothing_removed(capsys, tmp
 
 
 def test_add_warns_of_a_sweep_its_records_stopped_and_goes_on(capsys, tmp_path, seed):
-    unreadable = Adding(tmp_path, seed, cls=ReadCountingGit, records_unreadable=True)
+    unreadable = Clone(tmp_path, seed, cls=ReadCountingGit, records_unreadable=True)
     unreadable.quick("ua", 34, 77)
     path, _ = unreadable.addable("after-ua")
 
@@ -602,7 +621,7 @@ def test_a_base_setting_git_cannot_read_stops_the_sweep_with_nothing_removed(
 
 
 def test_add_and_its_sweep_share_one_read_of_the_base_setting(capsys, tmp_path, seed):
-    counted = Adding(tmp_path, seed, cls=ReadCountingGit)
+    counted = Clone(tmp_path, seed, cls=ReadCountingGit)
     counted.quick("s1", 36, 79)
     counted.quick("s2", 37, 80)
     path, _ = counted.addable("after-s")
@@ -614,7 +633,7 @@ def test_add_and_its_sweep_share_one_read_of_the_base_setting(capsys, tmp_path, 
 
 def test_add_dies_on_a_base_setting_git_cannot_read_before_its_sweep_or_any_worktree(
         capsys, tmp_path, seed):
-    refused = Adding(tmp_path, seed, config_read_fails={"global"})
+    refused = Clone(tmp_path, seed, config_read_fails={"global"})
     rs = refused.quick("rs", 38, 81)
     path, _ = refused.addable("after-rs")
 
@@ -799,7 +818,8 @@ def test_a_finished_checkout_s_open_issue_its_pr_left_behind_is_closed_before_it
     assert out.count("removed side checkout") == 5
 
 
-def test_one_read_answers_the_states_of_every_finished_checkout_s_issue(capsys, clone):
+def test_one_read_answers_the_states_of_every_finished_checkout_s_issue(
+        capsys, clone, state_reads_gh):
     hold_flow(clone.tmp_path, slug="bm-flow", phase="done", branch="orch/bm-flow", pr="721",
               issue=621)
     clone.merged(clone.seed, 721, "orch/bm-flow", sha_of("main"))
@@ -808,10 +828,8 @@ def test_one_read_answers_the_states_of_every_finished_checkout_s_issue(capsys, 
     for issue in (621, 622, 623):
         clone.seed.issue(issue, "open")
         clone.seed.pr_merged(issue + 100, HOUR_AGO, issue)
-    reads = []
-    gh = StateReadsGh(clone.seed.store, {}, sleep=lambda _: None, reads=reads)
 
-    assert prune(capsys, clone, gh=gh) == (0, "".join(line + "\n" for line in [
+    assert prune(capsys, clone, gh=state_reads_gh) == (0, "".join(line + "\n" for line in [
         ".orchestrator/archive/%s-bm-flow" % STAMP,
         "archived the main checkout's flow in place - main is still checked out",
         ".orchestrator/archive/%s-fl-flow" % STAMP,
@@ -820,7 +838,7 @@ def test_one_read_answers_the_states_of_every_finished_checkout_s_issue(capsys, 
         "removed side checkout " + qk,
         "deleted branch quick/623-qk",
     ]), "")
-    assert reads == [[621, 622, 623]]
+    assert state_reads_gh.reads == [[621, 622, 623]]
     assert [clone.seed.state_of(n) for n in (621, 622, 623)] == ["CLOSED"] * 3
 
 
@@ -841,17 +859,16 @@ def test_the_states_are_read_before_the_first_checkout_goes(capsys, clone):
     assert standing == ["orch/fl-flow", "quick/627-qk"]
 
 
-def test_finished_checkouts_naming_no_issue_close_nothing_and_read_no_state(capsys, clone):
+def test_finished_checkouts_naming_no_issue_close_nothing_and_read_no_state(
+        capsys, clone, state_reads_gh):
     clone.flow("nf", 704)
     ot = clone.add("ot", "feature/ot")
     clone.merged(clone.seed, 705, "feature/ot", sha_of("ot"))
     clone.seed.issue(605, "open")
     clone.seed.pr_merged(705, HOUR_AGO, 605)
-    reads = []
-    gh = StateReadsGh(clone.seed.store, {}, sleep=lambda _: None, reads=reads)
 
-    code, out, err = prune(capsys, clone, gh=gh)
-    assert (code, err, reads) == (0, "", [])
+    code, out, err = prune(capsys, clone, gh=state_reads_gh)
+    assert (code, err, state_reads_gh.reads) == (0, "", [])
     assert out.endswith("removed side checkout %s\ndeleted branch feature/ot\n" % ot)
     assert clone.seed.state_of(605) == "OPEN"
 
@@ -945,15 +962,13 @@ CLOSED_THROUGH = ("Closed by the orchestrator: PR #%d merged into `main` with `C
 
 
 def test_two_finished_checkouts_naming_one_issue_ask_for_it_once_and_close_it_once(
-        capsys, clone):
+        capsys, clone, state_reads_gh):
     two_naming_one_issue(clone)
     # A second close would warn of a merge inside the grace period.
     clone.seed.pr_merged(731, MINUTE_AGO, 630)
-    reads = []
-    gh = StateReadsGh(clone.seed.store, {}, sleep=lambda _: None, reads=reads)
 
-    code, out, err = prune(capsys, clone, gh=gh)
-    assert (code, err, reads) == (0, "", [[630]])
+    code, out, err = prune(capsys, clone, gh=state_reads_gh)
+    assert (code, err, state_reads_gh.reads) == (0, "", [[630]])
     assert clone.seed.state_of(630) == "CLOSED"
     assert clone.seed.comments_of(630) == [CLOSED_THROUGH % 730]
     assert out.count("removed side checkout") == 2
@@ -1072,66 +1087,46 @@ def test_a_death_in_one_checkout_s_close_leaves_the_sweep_running(capsys, clone)
 # --- add ---------------------------------------------------------------------------
 
 
-class Adding(Clone):
-    """A clone add can make side checkout <name> in: origin's base fetched,
-    the worktree added at it, and its git folder made as git makes it."""
+def test_add_prints_the_new_side_checkout_s_path_alone_its_sweep_on_stderr(capsys, clone):
+    path, marker = clone.addable("alpha")
 
-    def addable(self, name, base="main"):
-        path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
-        gitdir = self.tmp_path / ".git" / "worktrees" / name
-        main_git = self.git.at(self.main)
-        main_git.seed("fetch_branch", base, answer=None)
-        main_git.seed("worktree_add_detached", path, "refs/remotes/origin/" + base, answer=None)
-        self.git.at(path).seed("absolute_git_dir", answer=str(gitdir))
-        gitdir.mkdir(parents=True, exist_ok=True)
-        return path, gitdir / "orchestrator-side-checkout"
-
-
-@pytest.fixture
-def adding(tmp_path, seed):
-    return Adding(tmp_path, seed)
-
-
-def test_add_prints_the_new_side_checkout_s_path_alone_its_sweep_on_stderr(capsys, adding):
-    path, marker = adding.addable("alpha")
-
-    assert add(capsys, adding, "Alpha") == (0, path + "\n", "no finished side checkouts\n")
+    assert add(capsys, clone, "Alpha") == (0, path + "\n", "no finished side checkouts\n")
     assert marker.read_text() == ""
-    assert exclude_of(adding.tmp_path).read_text() == EXCLUDE_LINES
+    assert exclude_of(clone.tmp_path).read_text() == EXCLUDE_LINES
 
 
-def test_add_with_an_issue_writes_it_into_the_marker(capsys, adding):
-    path, marker = adding.addable("quick-one")
+def test_add_with_an_issue_writes_it_into_the_marker(capsys, clone):
+    path, marker = clone.addable("quick-one")
 
-    assert add(capsys, adding, "quick-one", "--issue", "123")[:2] == (0, path + "\n")
+    assert add(capsys, clone, "quick-one", "--issue", "123")[:2] == (0, path + "\n")
     assert marker.read_text() == "123\n"
 
 
 def test_add_forks_from_the_base_branch_in_effect(capsys, tmp_path, seed):
-    configured = Adding(tmp_path, seed, local_config={"orchestrator.base": "uat"})
+    configured = Clone(tmp_path, seed, local_config={"orchestrator.base": "uat"})
     path, _ = configured.addable("on-uat", base="uat")
 
     assert add(capsys, configured, "on-uat")[:2] == (0, path + "\n")
 
 
-def test_add_runs_the_sweep_first_and_reports_it_on_stderr(capsys, adding):
-    q3 = adding.quick("q3", 11, 49)
-    path, _ = adding.addable("after")
+def test_add_runs_the_sweep_first_and_reports_it_on_stderr(capsys, clone):
+    q3 = clone.quick("q3", 11, 49)
+    path, _ = clone.addable("after")
 
-    assert add(capsys, adding, "after") == (
+    assert add(capsys, clone, "after") == (
         0, path + "\n", "removed side checkout %s\ndeleted branch quick/11-q3\n" % q3)
 
 
-def test_add_carries_on_when_its_sweep_fails(capsys, adding):
-    adding.quick("q4", 12, 50)
-    adding.seed.fail("adapter_prs_merged", "HTTP 502")
-    path, _ = adding.addable("after2")
+def test_add_carries_on_when_its_sweep_fails(capsys, clone):
+    clone.quick("q4", 12, 50)
+    clone.seed.fail("adapter_prs_merged", "HTTP 502")
+    path, _ = clone.addable("after2")
 
-    code, out, err = add(capsys, adding, "after2")
+    code, out, err = add(capsys, clone, "after2")
     assert (code, out) == (0, path + "\n")
     assert err.endswith("orch: 1 checkout(s) could not be checked - nothing was removed\n"
                         "orch: the finished sweep failed - carrying on with add\n")
-    assert "quick/12-q4" in adding.git.branches
+    assert "quick/12-q4" in clone.git.branches
 
 
 USAGE = "orch: usage: orch.sh side-checkout add <slug> [--issue N]\n"
@@ -1143,11 +1138,11 @@ USAGE = "orch: usage: orch.sh side-checkout add <slug> [--issue N]\n"
     (("badissue", "--bogus"), "orch: unknown side-checkout add flag: --bogus (want --issue)\n"),
     (("!!!",), "orch: slug is empty after normalisation\n"),
 ], ids=["no-slug", "not-plain", "flag", "empty-normalised"])
-def test_add_refuses_a_bad_command_line_before_any_sweep_or_worktree(capsys, adding, argv, err):
-    adding.quick("q", 13, 51)
+def test_add_refuses_a_bad_command_line_before_any_sweep_or_worktree(capsys, clone, argv, err):
+    clone.quick("q", 13, 51)
 
-    assert add(capsys, adding, *argv) == (1, "", err)
-    assert "quick/13-q" in adding.git.branches
+    assert add(capsys, clone, *argv) == (1, "", err)
+    assert "quick/13-q" in clone.git.branches
 
 
 class RecordingGit(FakeGit):
@@ -1176,26 +1171,26 @@ class RecordingGit(FakeGit):
         return super().worktree_prune()
 
 
-def test_add_refuses_a_path_that_exists(capsys, adding):
-    path, _ = adding.addable("stray")
+def test_add_refuses_a_path_that_exists(capsys, clone):
+    path, _ = clone.addable("stray")
     os.makedirs(path)
 
-    assert add(capsys, adding, "stray") == (
+    assert add(capsys, clone, "stray") == (
         1, "", "no finished side checkouts\norch: side checkout %s already exists\n" % path)
 
 
-def test_add_refuses_the_path_of_a_live_side_checkout_as_one_that_exists(capsys, adding):
-    adding.addable("live")
-    path = adding.quick("live", 14, 52, state="open")
+def test_add_refuses_the_path_of_a_live_side_checkout_as_one_that_exists(capsys, clone):
+    clone.addable("live")
+    path = clone.quick("live", 14, 52, state="open")
 
-    code, out, err = add(capsys, adding, "live")
+    code, out, err = add(capsys, clone, "live")
     assert (code, out) == (1, "")
     assert err.endswith("orch: side checkout %s already exists\n" % path)
 
 
 def test_add_refuses_a_path_git_still_records_a_deleted_worktree_at_naming_the_remedies(
         capsys, tmp_path, seed):
-    recording = Adding(tmp_path, seed, cls=RecordingGit)
+    recording = Clone(tmp_path, seed, cls=RecordingGit)
     recording.addable("gone")
     path = recording.stale("gone")
 
@@ -1209,7 +1204,7 @@ def test_add_refuses_a_path_git_still_records_a_deleted_worktree_at_naming_the_r
 
 def test_add_dies_when_the_worktree_list_cannot_be_read_fetching_and_adding_nothing(
         capsys, tmp_path, seed):
-    recording = Adding(tmp_path, seed, cls=RecordingGit)
+    recording = Clone(tmp_path, seed, cls=RecordingGit)
     recording.addable("unlisted")
     recording.git.seed("worktree_list", answer=None)
 
@@ -1234,7 +1229,7 @@ class RemovingGit(FakeGit):
 
 def test_add_reuses_the_slug_of_a_finished_side_checkout_its_own_sweep_removed(
         capsys, tmp_path, seed):
-    removing = Adding(tmp_path, seed, cls=RemovingGit)
+    removing = Clone(tmp_path, seed, cls=RemovingGit)
     removing.quick("again", 15, 53)
     path, _ = removing.addable("again")
 
@@ -1243,13 +1238,13 @@ def test_add_reuses_the_slug_of_a_finished_side_checkout_its_own_sweep_removed(
 
 
 def test_add_dies_when_the_base_branch_cannot_be_fetched_passing_git_s_error_on(
-        capsys, adding):
-    path, _ = adding.addable("nofetch")
-    adding.git.at(adding.main).seed(
+        capsys, clone):
+    path, _ = clone.addable("nofetch")
+    clone.git.at(clone.main).seed(
         "fetch_branch", "main",
         answer=GitFailure(128, "fatal: couldn't find remote ref refs/heads/main\n"))
 
-    code, out, err = add(capsys, adding, "nofetch")
+    code, out, err = add(capsys, clone, "nofetch")
     assert (code, out) == (1, "")
     assert err.endswith(
         "fatal: couldn't find remote ref refs/heads/main\n"
@@ -1257,12 +1252,12 @@ def test_add_dies_when_the_base_branch_cannot_be_fetched_passing_git_s_error_on(
     assert not os.path.exists(path)
 
 
-def test_add_dies_when_git_refuses_the_worktree_passing_git_s_error_on(capsys, adding):
-    path, _ = adding.addable("refused")
-    adding.git.at(adding.main).seed("worktree_add_detached", path, "refs/remotes/origin/main",
-                                    answer=GitFailure(128, "fatal: invalid reference\n"))
+def test_add_dies_when_git_refuses_the_worktree_passing_git_s_error_on(capsys, clone):
+    path, _ = clone.addable("refused")
+    clone.git.at(clone.main).seed("worktree_add_detached", path, "refs/remotes/origin/main",
+                                  answer=GitFailure(128, "fatal: invalid reference\n"))
 
-    code, out, err = add(capsys, adding, "refused")
+    code, out, err = add(capsys, clone, "refused")
     assert (code, out) == (1, "")
     assert err.endswith("fatal: invalid reference\norch: could not add side checkout %s\n" % path)
 
@@ -1270,7 +1265,7 @@ def test_add_dies_when_git_refuses_the_worktree_passing_git_s_error_on(capsys, a
 @pytest.mark.parametrize("breaks", ["no-git-folder", "unwritable"])
 def test_a_marker_that_cannot_be_written_takes_the_fresh_worktree_back_out(
         capsys, tmp_path, seed, breaks):
-    recording = Adding(tmp_path, seed, cls=RecordingGit)
+    recording = Clone(tmp_path, seed, cls=RecordingGit)
     path, marker = recording.addable("nomarker")
     recording.git.at(recording.main).seed("worktree_remove", path, answer=None)
     if breaks == "no-git-folder":
