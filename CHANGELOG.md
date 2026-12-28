@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.48
+
+The dashboard's tests start one server and one `node` run fewer (#7136): the case of a work state named like a member every object has, `valueOf`, is now part of the test over each place's text for a word. The page tests' stand-in for the browser's document prints the text of a place filled through `textContent`, which it printed as empty before, and the server tests pass `serve_forever`'s poll interval by name. The change is test-only: the dashboard itself does not change.
+
 ## 7.15.47
 
 `orch.sh finding-triage bundle` and `orch.sh autopilot candidates <n>...` read the state and labels of every issue named in one request for each 100 issues, where each issue took a `gh` process and a request of its own (#7130), so both are faster and spend less of the GitHub rate limit the more issues are named. A failed read now names the whole set instead of one issue: `gh could not read the state and labels of the members: <reason> - no member was touched`, and `gh could not read the state and labels of the named issues: <reason>`. `bundle` refuses a member that is no issue of the repo, a PR's number included, with `#<m> is not an issue of this repo - no member was touched`, and refuses a member named twice before it reads any member. `candidates` prints `skip missing` for a PR's number, as it does for a number GitHub holds nothing for.
