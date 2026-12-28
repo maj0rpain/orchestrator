@@ -28,7 +28,7 @@ class Fixing(Broken, Picker):
         breakage_issue(self, n, base=base)
         self.seed.labels(n, "base-broken", *(labels or READY_SPEC))
         self.seed.title(n, "Breakage %d" % n)
-        self.addable("breakage-%d" % n)
+        self.clone.addable("breakage-%d" % n)
         self.base(TIP, name=base)
 
     def side_of(self, n):
@@ -67,7 +67,7 @@ def test_a_breakage_filed_under_fix_is_started_with_the_same_plan_by_the_same_ti
     f.set("rounds", "4")
     f.set("budget", "5")
     f.broken()
-    f.addable("the-ci-of-main-fails-suite")
+    f.clone.addable("the-ci-of-main-fails-suite")
 
     assert f.tick() == 0
     assert (f.filed(), f.runs()) == ([FILED], [str(FILED)])
@@ -100,7 +100,7 @@ def test_a_breakage_filed_by_the_tick_itself_goes_before_everything_else_too(f):
     f.side("sync-31", 31, "done")
     f.seed.issue(31, "open", "orch:done", "orch:sync")
     f.broken()
-    f.addable("the-ci-of-main-fails-suite")
+    f.clone.addable("the-ci-of-main-fails-suite")
 
     assert f.tick() == 0
     assert f.runs() == [str(FILED), "31"]
