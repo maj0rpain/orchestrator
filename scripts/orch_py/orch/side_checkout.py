@@ -734,9 +734,12 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
         failed = False
         for path, branch in finished:
             missed = closes.get(path)
-            if (missed is not None and int(missed.issue) not in closed_issues
-                    and side_checkout_close_missed(main_run, missed)):
-                closed_issues.add(int(missed.issue))
+            if missed is not None:
+                issue_number = int(missed.issue)
+                if issue_number not in closed_issues:
+                    closed = side_checkout_close_missed(main_run, missed)
+                    if closed:
+                        closed_issues.add(issue_number)
             if path == main_root:
                 failed = not _archive_main_in_place(main, root, clock) or failed
                 continue
