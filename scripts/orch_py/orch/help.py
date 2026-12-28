@@ -768,8 +768,10 @@ orch.sh - deterministic operations for the orchestrator flow
   ticket report save <n> <file>
                               store ticket <n>'s returned report at
                               .orchestrator/reports/<n>.md, replacing an
-                              earlier save; a missing or empty file is
-                              refused (exit 1) and nothing is written
+                              earlier save, after it git-excludes
+                              .orchestrator/ in the clone's shared
+                              info/exclude; a missing, empty or unreadable
+                              file is refused (exit 1) and nothing is written
   ticket report show <n>     print ticket <n>'s saved report; exits 1 when
                               none is saved
   ticket reset <parent>      reopen every sub-issue of <parent> in this repo
@@ -797,11 +799,13 @@ orch.sh - deterministic operations for the orchestrator flow
                               parent's breakdown save point is removed. A
                               repeat changes nothing
   breakdown publish <parent> <draft-file>
-                              save the approved ticket draft (the first run
-                              only; a saved draft wins), then publish every
-                              ticket not yet recorded, in dependency order,
-                              each created with its `## Blocked by` section
-                              written from its blockers. A ticket an earlier
+                              git-exclude .orchestrator/ in the clone's
+                              shared info/exclude, save the approved ticket
+                              draft (the first run only; a saved draft wins),
+                              then publish every ticket not yet recorded, in
+                              dependency order, each created with its
+                              `## Blocked by` section written from its
+                              blockers. A ticket an earlier
                               run recorded as created but not linked is given
                               the link and edges it lacks, and it alone has
                               that section rewritten, even when its sub-issue

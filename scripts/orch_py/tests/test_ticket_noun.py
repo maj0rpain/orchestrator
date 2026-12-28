@@ -16,7 +16,9 @@ worktrees, and reclaim's guard (ADR-0054) on a FakeGit
 answering the current branch, and its detached-checkout refusal on one
 answering none. Under a root given relative to the directory the FakeGit runs
 in, `report`, `reset`, `retire` and `publish` read the checkout's files at its
-resolved directory, and report save's refusal names the root as given. The
+resolved directory, and report save's refusal names the root as given. A
+report save that writes adds the git exclude lines first, in the clone's exclude
+file under tmp_path, where bash added none. The
 landing verbs' other cases, and two of reclaim's guard cases proving a refusal
 discards nothing, run in a real repository, in test_ticket_landing.py.
 The cases are bash's save those of orch.ticket's departures from bash, which
@@ -31,8 +33,9 @@ import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, FOREIGN_BLOCKER, FOREIGN_LEFT_OUT, FOREIGN_PARENT_NONE,
                       GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT,
-                      CloseReasonsRecorded, died_of, fake, has_report, hold_flow, labels_doc,
-                      no_worktrees, report_path, save_report, seed_foreign_12, snapshot,
+                      CloseReasonsRecorded, died_of, exclude_of, fake, hold_flow, labels_doc,
+                      no_worktrees, report_path, save_report, seed_common_dir, seed_foreign_12,
+                      snapshot,
                       sub_issue_line, unreadable, write_labels_doc, wt_path)
 from orch import ticket
 from orch.cli import run_context
@@ -40,17 +43,23 @@ from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY
 
 
+# The git exclude file a `report save` that found none leaves.
+EXCLUDE_LINES = ".orchestrator/\n.scratch/\n"
+
+
 def orch_ticket(root, seed, *argv, env=None, gh=None, git=None, relative=False):
     """`orch.sh ticket <argv>` in-process, in a context made at the checkout
     at <root>, on <seed>'s store unless <gh> is given, under <env> (Claude
     Code's plain session when None), from the git adapter <git> - a FakeGit
-    at <root> when None: its exit code. With <relative>, the checkout is
+    at <root> when None, its common directory <root>/.git, made when it is not
+    there: its exit code. With <relative>, the checkout is
     handed as the relative root <root>'s name, the default FakeGit made at
     <root>'s parent, so the root as given names no checkout from the
     process's directory, and only the handle's resolved directory, <root>,
     does."""
     if git is None:
         git = FakeGit(toplevel=str(root.parent if relative else root))
+        seed_common_dir(git, root)
     context = run_context(git, CLAUDE if env is None else env,
                           root.name if relative else str(root))
     return ticket.run(list(argv), context, gh=fake(seed) if gh is None else gh)
@@ -203,23 +212,83 @@ def test_show_with_no_report_saved_dies(root, seed, capsys):
 
     assert died_of(capsys, lambda: orch_ticket(root, seed, "report", "show", "700")) == (
         1, "", "orch: no saved report for ticket #700\n")
+    assert not exclude_of(root).exists()
 
 
-@pytest.mark.parametrize("name, content", [("missing.md", None), ("empty.md", b"")])
-def test_a_missing_or_empty_report_file_is_refused_writing_nothing(root, seed, capsys, tmp_path,
-                                                                  name, content):
+def empty_file(path):
+    path.write_bytes(b"")
+
+
+def full_directory(path):
+    """A directory at <path> holding a file, so its size is not 0 on any
+    file system, and it is refused as unreadable, never as empty."""
+    path.mkdir()
+    (path / "inner").write_text("x\n")
+
+
+# How each refused report file is put at its path, and the refusal, before the
+# path is filled in.
+REFUSED_REPORTS = pytest.mark.parametrize("plant, message", [
+    (lambda path: None, "report file {} is missing or empty - nothing saved"),
+    (empty_file, "report file {} is missing or empty - nothing saved"),
+    (full_directory, "could not save ticket #700's report"),
+], ids=["missing", "empty", "unreadable"])
+
+
+@REFUSED_REPORTS
+def test_a_refused_report_file_leaves_no_exclude_file_and_no_reports_directory(
+        root, seed, capsys, tmp_path, plant, message):
     seed.offline()
-    report_path(root, 700).parent.mkdir(parents=True)
-    report_path(root, 700).write_bytes(b"kept\n")
-    report = tmp_path / name
-    if content is not None:
-        report.write_bytes(content)
+    report = tmp_path / "report.md"
+    plant(report)
 
     assert died_of(capsys, lambda: orch_ticket(root, seed, "report", "save", "700",
                                                str(report))) == (
-        1, "", "orch: report file %s is missing or empty - nothing saved\n" % report)
+        1, "", "orch: %s\n" % message.format(report))
+    assert not exclude_of(root).exists()
+    assert not (root / ".orchestrator").exists()
+
+
+@REFUSED_REPORTS
+def test_a_refused_report_file_keeps_the_report_saved_before(root, seed, capsys, tmp_path,
+                                                             plant, message):
+    seed.offline()
+    report_path(root, 700).parent.mkdir(parents=True)
+    report_path(root, 700).write_bytes(b"kept\n")
+    report = tmp_path / "report.md"
+    plant(report)
+
+    assert died_of(capsys, lambda: orch_ticket(root, seed, "report", "save", "700",
+                                               str(report))) == (
+        1, "", "orch: %s\n" % message.format(report))
     assert report_path(root, 700).read_bytes() == b"kept\n"
-    assert not has_report(root, 701)
+
+
+@pytest.fixture
+def report(tmp_path):
+    """A returned ticket report's file: its path."""
+    path = tmp_path / "report.md"
+    path.write_text("Ticket: #700\n")
+    return str(path)
+
+
+def test_report_save_excludes_the_plugin_s_directories(root, seed, capsys, report):
+    seed.offline()
+
+    assert orch_ticket(root, seed, "report", "save", "700", report) == 0
+
+    assert exclude_of(root).read_text() == EXCLUDE_LINES
+
+
+def test_an_exclude_file_that_cannot_be_written_stops_report_save_before_any_write(
+        root, seed, capsys, report):
+    seed.offline()
+    exclude_of(root).mkdir(parents=True)
+
+    assert died_of(capsys, lambda: orch_ticket(root, seed, "report", "save", "700", report)) == (
+        1, "", "orch: cannot add .orchestrator/, .scratch/ to the git exclude file %s\n"
+        % exclude_of(root))
+    assert not (root / ".orchestrator").exists()
 
 
 def test_under_a_relative_root_a_report_saves_and_shows_at_the_checkout_s_directory(
@@ -246,6 +315,7 @@ def test_under_a_relative_root_a_reports_directory_it_cannot_make_is_named_under
     assert died_of(capsys, lambda: orch_ticket(root, seed, "report", "save", "700",
                                                str(report), relative=True)) == (
         1, "", "orch: could not create repo/.orchestrator/reports\n")
+    assert exclude_of(root).read_text() == EXCLUDE_LINES
 
 
 @pytest.mark.parametrize("argv", [("save", "x1", "f"), ("show", "x1")])

@@ -11,7 +11,8 @@ from orch import audit
 from orch.cli import run_context
 from orch.git import Git
 from orch.git_fake import FakeGit
-from conftest import AUDIT_CLOCK, AUDIT_USAGE, committed, git_repo, orch_audit, outcome
+from conftest import (AUDIT_CLOCK, AUDIT_USAGE, committed, exclude_of, git_repo, orch_audit,
+                      outcome)
 
 HEAD = "0123456789abcdef0123456789abcdef01234567"
 # The run directory's stamp: AUDIT_CLOCK's UTC time.
@@ -38,10 +39,6 @@ def checkout_git(root):
 
 def run_dir(root, kind):
     return root / ".orchestrator" / "audit" / ("%s-%s" % (kind, STAMP))
-
-
-def exclude_of(root):
-    return root / ".git" / "info" / "exclude"
 
 
 @pytest.mark.parametrize("kind", ["code", "docs", "tests"])

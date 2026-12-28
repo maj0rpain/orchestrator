@@ -14,9 +14,10 @@ import shutil
 import pytest
 
 from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, GH_502, GITHUB_ORIGIN, PINNED_CLOCK, archived,
-                      committed, done_flow, fake, git_repo, hold_flow, labels_doc,
-                      orch_review_pass, outcome, refuse, run_git, side_checkout, snapshot,
-                      state_json, worktree_add, write_labels_doc, wt_dir)
+                      committed, done_flow, exclude_of, fake, git_repo, hold_flow, labels_doc,
+                      orch_review_pass, outcome, refuse, run_git, seed_common_dir,
+                      side_checkout, snapshot, state_json, worktree_add, write_labels_doc,
+                      wt_dir)
 from orch import init
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -33,9 +34,7 @@ def checkout_git(root, dirty=(), base="main"):
     not there, and <base> its orchestrator.base setting when one is given."""
     git = FakeGit(GITHUB_ORIGIN, toplevel=str(root))
     git.at(str(root)).seed("dirty_paths", answer=list(dirty))
-    common = root / ".git"
-    common.mkdir(exist_ok=True)
-    git.seed("git_common_dir", answer=str(common))
+    seed_common_dir(git, root)
     if base is not None:
         git.seed("config_value", "orchestrator.base", answer=base)
     return git
@@ -396,10 +395,6 @@ def test_a_done_flow_with_a_rejected_issue_is_left_in_place(main, seed, capsys):
 
 
 # --- the git exclude, against real repositories --------------------------------
-
-
-def exclude_of(root):
-    return root / ".git" / "info" / "exclude"
 
 
 def test_the_plugin_s_directories_are_excluded_once_across_runs_and_review_pass_begin(

@@ -1167,10 +1167,25 @@ def git_identity(root):
     )
 
 
+def exclude_of(root):
+    """The git exclude file of the clone whose main checkout is <root>, a
+    Path: its Path."""
+    return root / ".git" / "info" / "exclude"
+
+
+def seed_common_dir(git, root):
+    """<root>/.git, made when it is not there, as the common directory the
+    FakeGit <git> answers for the checkout at <root>, whichever directory
+    <git> itself is bound at."""
+    common = root / ".git"
+    common.mkdir(exist_ok=True)
+    git.at(str(root)).seed("git_common_dir", answer=str(common))
+
+
 def exclude_orchestrator(root):
     """.orchestrator/ kept out of git status in the repository at <root>, as
     init's exclude keeps it."""
-    with open(str(root / ".git" / "info" / "exclude"), "a") as exclude:
+    with open(str(exclude_of(root)), "a") as exclude:
         exclude.write(".orchestrator/\n")
 
 
@@ -2393,9 +2408,7 @@ def orch_spec_review(root, *argv, seed=None, env=None, clock=None, sleep=None):
     timing = {name: value for name, value in (("clock", clock), ("sleep", sleep))
               if value is not None}
     git = FakeGit(toplevel=str(root))
-    common = root / ".git"
-    common.mkdir(exist_ok=True)
-    git.seed("git_common_dir", answer=str(common))
+    seed_common_dir(git, root)
     try:
         context = run_context(git, env, str(root))
         return spec_review.run(list(argv), context, gh=gh, **timing)

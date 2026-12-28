@@ -13,7 +13,7 @@ from orch import review_pass
 from orch.cli import run_context
 from orch.git import Git
 from orch.git_fake import FakeGit
-from conftest import (CLAUDE_DETECTED, GITHUB_ORIGIN, fake, flow_state, git_repo,
+from conftest import (CLAUDE_DETECTED, GITHUB_ORIGIN, exclude_of, fake, flow_state, git_repo,
                       orch_review_pass, outcome, record_base, run_git, state_json)
 
 BRANCH = "quick/12-foo"
@@ -43,10 +43,6 @@ def checkout_git(root, branch=BRANCH, base="trunk"):
 
 def pass_dir(root, branch=BRANCH):
     return root / ".orchestrator" / "review-pass" / branch
-
-
-def exclude_of(root):
-    return root / ".git" / "info" / "exclude"
 
 
 def begin(seed, git, *args, env=None):
