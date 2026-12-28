@@ -248,17 +248,15 @@ def test_a_flipped_category_the_repo_has_makes_no_label_write(orch, seed, commen
     assert label_writes == []
 
 
-@pytest.mark.parametrize("triage_outcome, given", [
-    pytest.param("ready-for-human", ["--category", "bug"], id="category-carried"),
-    pytest.param("wontfix", [], id="wontfix"),
-])
+@pytest.mark.parametrize("triage_outcome", ["ready-for-human", "wontfix"])
 def test_a_failed_label_read_dies_before_the_comment_leaving_the_finding(
-    orch, seed, comment, triage_outcome, given
+    orch, seed, comment, triage_outcome
 ):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
     seed.fail("adapter_labels_detail", GH_502)
 
-    assert orch("apply", "2", triage_outcome, *given, "--comment-file", str(comment)) == (
+    assert orch("apply", "2", triage_outcome, *outcome_args(triage_outcome),
+                "--comment-file", str(comment)) == (
         1, "", "orch: gh could not read the repo's labels: HTTP 502: Bad Gateway\n")
     assert seed.comments_of(2) == []
     assert sorted(seed.labels_of(2)) == ["bug", "needs-triage", "review:major"]
@@ -463,15 +461,19 @@ def test_a_failed_comment_dies_before_the_relabel_or_the_close(orch, seed, comme
     assert sorted(seed.labels_of(2)) == ["bug", "needs-triage", "review:major"]
 
 
-def test_a_failed_relabel_dies_after_the_comment_leaving_the_labels(orch, seed, comment):
+@pytest.mark.parametrize("triage_outcome", ["ready-for-human", "wontfix"])
+def test_a_failed_relabel_dies_after_the_comment_leaving_the_labels(
+    orch, seed, comment, triage_outcome
+):
     triaged(seed, 7, "review:nit", "ready-for-agent", "bug")
     seed.fail("adapter_issue_relabel", GH_502)
 
-    assert orch("apply", "7", "ready-for-human", "--category", "bug",
+    assert orch("apply", "7", triage_outcome, *outcome_args(triage_outcome),
                 "--comment-file", str(comment)) == (
         1, "", "orch: gh could not relabel issue #7: HTTP 502: Bad Gateway\n")
     assert seed.comments_of(7) == [POSTED]
     assert sorted(seed.labels_of(7)) == ["bug", "ready-for-agent", "review:nit"]
+    assert state_and_reason(seed, 7) == ("OPEN", None)
 
 
 @pytest.mark.parametrize(
