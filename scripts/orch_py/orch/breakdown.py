@@ -19,7 +19,7 @@ as they are in the save point's numbers file.
 
 Every verb keeps the bash noun's arguments, usage lines, stdout, `orch:`
 messages and exit codes: publish dies with 1, state with 2, an unknown op with
-1. Eight departures stand. One is those canonical positions, and the parent
+1. Nine departures stand. One is those canonical positions, and the parent
 number read the same way: where bash kept them as written, a draft
 with `@@ blocked-by 01` against `@@ ticket 1` now publishes, one with `@@ ticket 1` and
 `@@ ticket 01` dies as a position that appears twice, and a resume finds a
@@ -61,7 +61,10 @@ whose last fence never closes has it closed before a `## Blocked by` section is
 appended, where bash appended the section inside the fence. The eighth is a Repo
 that does not resolve, met by publish at its first unlinked ticket: it dies with
 the remedy alone, where bash printed the failed gh call and the draft ticket's
-failed create or link above it. What a gh failure's reason says apart from bash,
+failed create or link above it. The ninth is the clone's git exclude lines,
+which bash's publish never added: publish adds those missing once the draft is
+parsed and ordered, before it writes anything of its own, on a resume too, and
+dies where it cannot. What a gh failure's reason says apart from bash,
 orch/gh.py names.
 """
 from __future__ import annotations
@@ -74,6 +77,7 @@ from orch.breakdown_save_point import BreakdownSavePoint, SavePointState
 from orch.common import (AT_LINE_ESCAPE_HINT, canonical_number, die, file_or_die, is_at_line,
                          lines_of, lines_print, plain_number, without_cr)
 from orch.gh import adapter_of
+from orch.git_helpers import exclude_orch_dirs
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.ticket import (PARENT_NOT_PLAIN, blockers_set, ticket_breakdown, ticket_create,
                          ticket_exists, ticket_link)
@@ -219,14 +223,17 @@ def _or_die_naming(message: str, call: Callable[[], _T]) -> _T:
         die(message)
 
 
-def publish(args: List[str], gh_of, root: str) -> int:
+def publish(args: List[str], gh_of, root: str, git) -> int:
     """`breakdown publish <parent> <draft-file>`: every ticket of the draft
     created, linked as a sub-issue of <parent> with its blocking edges, and
     verified, in publishing order; then the published marker, and the
     numbers printed in the order the numbers file first records them
     (BreakdownSavePoint.first_numbers). A saved draft wins over the one
     given; with none, the given draft is parsed and ordered before it is
-    saved, so a malformed or cyclic draft saves nothing. A save point already
+    saved, so a malformed or cyclic draft saves nothing. Before the first
+    write, on a resume too, the plugin's git exclude lines are added through
+    the git adapter <git> (exclude_orch_dirs), as no init may have run in the
+    clone; a later failure leaves them there. A save point already
     published when the run starts reads neither draft and writes nothing: its
     numbers are printed, or it is refused when published_breakdown finds it
     stale. Every failure dies with 1."""
@@ -249,6 +256,7 @@ def publish(args: List[str], gh_of, root: str) -> int:
         text = file_or_die("draft", draft)
     tickets = {ticket.position: ticket for ticket in breakdown_parse(text)}
     order, blockers = breakdown_order(list(tickets.values()))
+    exclude_orch_dirs(git)
     if unsaved:
         save_point.save_draft(text)
     labels = TriageLabels(lambda: root)
@@ -345,5 +353,5 @@ def run(argv: List[str], context: RunContext, gh=None, pin=None) -> int:
     # none.
     gh_of = adapter_of(gh, env, pin=pin)
     if op == "publish":
-        return publish(argv[1:], gh_of, root)
+        return publish(argv[1:], gh_of, root, context.git)
     return state(argv[1:], gh_of, root)

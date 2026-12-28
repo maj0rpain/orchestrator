@@ -18,9 +18,9 @@ import shutil
 import pytest
 
 from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock, am_stopped,
-                      answered, committed, fake, hold_flow, interactive_refusal, move_elsewhere,
-                      orch_review, outcome, rebasing, record, record_base, refuse, run_git,
-                      run_git_failing, state_json, stopped_am, tip, worktree_add, write)
+                      answered, committed, exclude_of, fake, hold_flow, interactive_refusal,
+                      move_elsewhere, orch_review, outcome, rebasing, record, record_base, refuse,
+                      run_git, run_git_failing, state_json, stopped_am, tip, worktree_add, write)
 from orch import review
 from orch.cli import run_context
 from orch.git import Git
@@ -43,6 +43,7 @@ def test_each_verb_given_the_wrong_arguments_dies_with_its_usage_line(root, caps
     hold_flow(root, slug="x", phase="review", issue=7, pr=9, iteration=1)
 
     assert answered(capsys, orch_review(seed, root, *argv)) == (code, "", "orch: %s\n" % usage)
+    assert not exclude_of(root).exists()
 
 
 # --- review begin -------------------------------------------------------------

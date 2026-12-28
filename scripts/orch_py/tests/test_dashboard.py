@@ -418,6 +418,14 @@ def test_the_work_under_way_links_its_prs_and_its_batch_pr_and_says_for_how_long
                 for issue, pr in ((7, 12), (8, 13))]}]
 
 
+def test_a_failed_check_of_a_base_with_a_blank_name_is_said_in_words(machine):
+    queue_put(machine, "shop", work=[works("ci", failing=["", " \t", "pytest"])])
+
+    [item] = machine.data()["merge_queue"]["work"]
+
+    assert item["failing"] == ["a check with no name", "a check with no name", "pytest"]
+
+
 def test_the_work_under_way_comes_by_project_and_each_repo_s_by_base(machine):
     queue_put(machine, "shop", work=[works("ci", (7, 12)), works("leftover", base="uat")])
     queue_put(machine, "blog", "acme/blog", work=[works("settling")])

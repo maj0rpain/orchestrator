@@ -43,7 +43,8 @@ dashboard_data answers one JSON-ready object:
                  WorkState), age (since that state began), prs, the PRs held (each with
                  project, issue, url, title and pr), two or more for a batch and none
                  where the state is of the base itself, batch_pr, the open batch PR, null
-                 for none, failing, the names of the base's failed checks, and
+                 for none, failing, the names of the base's failed checks, one that is
+                 empty or only whitespace said in words (orch.ci's check_words), and
                  splitting, whether a failed batch of the base is being split
     approved     each approved PR that no item of work holds, mixed as up_next is,
                  so that each repo keeps its own order: project, issue, url, title,
@@ -70,8 +71,9 @@ dashboard_data answers one JSON-ready object:
                and of the total, null for a stage no flow had; times is null
                for too few flows
 A ticket, a blocker or a PR is a name and a url. Every age is in seconds, and a value
-a file does not tell, or tells in a shape that is none, is null. All text is
-the files' own, never markup: showing it as text is the page's part.
+a file does not tell, or tells in a shape that is none, is null. All text but the
+words for a nameless check is the files' own, and none is markup: showing it as text is
+the page's part.
 
 changelog_data answers the changelog entries behind those counts: releases,
 the version and the text of each release since the oldest running version, the
@@ -91,6 +93,7 @@ from typing import (Any, BinaryIO, Collection, Dict, List, Mapping, NamedTuple, 
                     Tuple)
 
 from orch.autopilot_session import iso_epoch
+from orch.ci import check_words
 from orch.common import json_int
 from orch.dashboard_logs import (LogFile, LogReader, Step, Usage, log_files,
                                  own_path_check)
@@ -409,7 +412,8 @@ def _work_items(volume: Volume, now: float) -> List[Dict[str, Any]]:
     return [{"project": volume.project, "base": item["base"], "state": item["state"],
              "age": _age(item["since"], now), "batch_pr": _batch_pr_link(volume, item),
              "prs": [_pr_fields(pr, volume) for pr in item["prs"]],
-             "failing": item["failing"], "splitting": item["splitting"]}
+             "failing": [check_words(name) for name in item["failing"]],
+             "splitting": item["splitting"]}
             for item in _queue_items(volume.status, "work")]
 
 
