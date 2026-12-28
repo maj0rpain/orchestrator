@@ -844,21 +844,34 @@ def test_a_flow_whose_state_cannot_be_read_for_the_close_reads_no_issue(capsys, 
     assert clone.seed.state_of(610) == "OPEN"
 
 
+def test_a_recorded_issue_of_5000_digits_is_passed_over_and_the_sweep_goes_on(capsys, clone):
+    clone.flow("la", 714, issue="9" * 5000)
+    clone.flow("lb", 715, issue=615)
+    clone.seed.issue(615, "open", "orch:done")
+    clone.seed.pr_merged(715, HOUR_AGO, 615)
+
+    code, out, err = prune(capsys, clone)
+    assert (code, err) == (0, "")
+    assert out.count("removed side checkout") == 2
+    assert clone.seed.state_of(615) == "CLOSED"
+
+
 NO_PR_NUMBER = "https://github.com/acme/widgets/pull/711"
+OVER_LONG = "9" * 5000
+NO_PR_WARNING = "orch: recorded PR %s of issue #611 is no PR number - the merged-PR close skips it\n"
 
 
-@pytest.mark.parametrize("state,failure,err", [
-    ("open", None, "orch: recorded PR %s of issue #611 is no PR number - the merged-PR close"
-                   " skips it\n" % NO_PR_NUMBER),
-    ("closed", None, ""),
-    ("open", "HTTP 502",
+@pytest.mark.parametrize("pr,state,failure,err", [
+    (NO_PR_NUMBER, "open", None, NO_PR_WARNING % NO_PR_NUMBER),
+    (OVER_LONG, "open", None, NO_PR_WARNING % OVER_LONG),
+    (NO_PR_NUMBER, "closed", None, ""),
+    (NO_PR_NUMBER, "open", "HTTP 502",
      "orch: could not read issue #611: HTTP 502 - the merged-PR close skips it\n"),
-], ids=["open", "closed", "unreadable"])
+], ids=["open", "open-5000-digits", "closed", "unreadable"])
 def test_a_recorded_pr_that_is_no_number_closes_nothing_and_warns_only_for_an_open_issue(
-        capsys, clone, state, failure, err):
+        capsys, clone, pr, state, failure, err):
     path = clone.add("np", "orch/np-flow")
-    hold_flow(Path(path), slug="np-flow", phase="done", branch="orch/np-flow", pr=NO_PR_NUMBER,
-              issue=611)
+    hold_flow(Path(path), slug="np-flow", phase="done", branch="orch/np-flow", pr=pr, issue=611)
     clone.seed.issue(611, state)
     if failure is not None:
         clone.seed.fail("adapter_issue_state_labels", failure)

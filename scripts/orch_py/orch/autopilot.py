@@ -961,10 +961,10 @@ class Watch:
     path of the look record it checks for between two ticks, and the tick it
     holds, a full one or the queue's alone, None between them."""
 
-    def __init__(self, ap: Autopilot, wakeup: Wakeup, look_record: str) -> None:
+    def __init__(self, ap: Autopilot, wakeup: Wakeup, look_record_file: str) -> None:
         self.ap = ap
         self.wakeup = wakeup
-        self.look_record = look_record
+        self.look_record_file = look_record_file
         self.tick = None
 
     def until_stopped(self, every: int) -> None:
@@ -1007,7 +1007,7 @@ class Watch:
         record: anything else at its path, or a path that cannot be checked,
         counts as none, silently, since it costs only looks and a tick warns
         of a record it cannot write."""
-        if not os.path.isfile(self.look_record):
+        if not os.path.isfile(self.look_record_file):
             return False
         stops, status = self.tick_status("--queue")
         if status != 0:
@@ -2023,10 +2023,9 @@ def base_fails_warn(pr: OpenPr, held: str, base: BaseCi) -> None:
     warn("PR #%d: %s while %s" % (pr.number, held, base_failure(pr, base)))
 
 
-def ci_stop_step(detection: SyncDetection, detected: DetectedPr, detail: str) -> bool:
+def ci_stop_step(detection: SyncDetection, detected: DetectedPr, detail: str) -> None:
     """Makes the `ci` stop, which says <detail>, on the issue of <detected> over
-    its failing PR, in a ci_step of <detection>. False: the PR is not due for a
-    recovery sync, so a wait on those is over, whatever that step came to."""
+    its failing PR, in a ci_step of <detection>."""
     opening = OpeningStop("failure", STANDING_CI_PHASE, detail, detected.pr.head_oid)
 
     def stop() -> bool:
@@ -2034,7 +2033,6 @@ def ci_stop_step(detection: SyncDetection, detected: DetectedPr, detail: str) ->
         return False
 
     ci_step(detection, detected, "stop %s over its CI", stop)
-    return False
 
 
 def failing_pr_step(detection: SyncDetection, detected: DetectedPr,
@@ -2064,7 +2062,9 @@ def failing_pr_step(detection: SyncDetection, detected: DetectedPr,
     if not base_synced(git, base.tip, pr.head_oid, contains):
         return recovery_sync_step(detection, detected)
     if fix:
-        return ci_stop_step(detection, detected, fix_ci_stop_detail(pr, failed))
+        ci_stop_step(detection, detected, fix_ci_stop_detail(pr, failed))
+        # Not due for a recovery sync, so its wait for one is over, whatever the step came to.
+        return False
     pr_commits = base_commits_of(gh, base.commits, pr.number, pr.head_oid, contains, failed)
     commits_ci = base_commits_ci(base.commits, pr_commits)
     if commits_ci.word == VERDICT_FAILING:
@@ -2078,8 +2078,10 @@ def failing_pr_step(detection: SyncDetection, detected: DetectedPr,
         warn("PR #%d: its checks fail, and it waits while the CI of %s still runs at %s: %s"
              % (pr.number, pr.base, commits_ci.commit, ", ".join(commits_ci.checks)))
         return False
-    return ci_stop_step(detection, detected,
-                        ci_stop_detail(pr, base, pr_commits.tested_with, failed))
+    ci_stop_step(detection, detected,
+                 ci_stop_detail(pr, base, pr_commits.tested_with, failed))
+    # As above: not due for a recovery sync, whatever the step came to.
+    return False
 
 
 def done_pr_step(detection: SyncDetection, detected: DetectedPr) -> bool:
@@ -3186,8 +3188,9 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
     held (or, with none before, any claim now), decides a stop; a released
     one is no stop, only a note. The limit pause is the reset the session
     named, or one hour on; the early pause is the five-hour window's
-    resetsAt when its utilization is 0.9 or more, whatever the outcome; the
-    usage pause file is extended once, with the later. A hit file naming a
+    reset (logged_reset of its resetsAt, None when it names none) when its
+    utilization is 0.9 or more, whatever the outcome; the usage pause file
+    is extended once, with the later. A hit file naming a
     reset, with no usage limit, is a GitHub limit stop extending the GitHub
     pause. Any other failure stop shows the session's final reply, when it
     gave one, as a code span. Every stop goes through stop_attempts: 1 when

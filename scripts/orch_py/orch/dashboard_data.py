@@ -94,13 +94,14 @@ from typing import (Any, BinaryIO, Collection, Dict, List, Mapping, NamedTuple, 
 
 from orch.autopilot_session import iso_epoch
 from orch.ci import check_words
+from orch.common import json_int
 from orch.dashboard_logs import (LogFile, LogReader, Step, Usage, log_files,
                                  own_path_check)
 from orch.dashboard_times import DoneFlow, flows_done, running_times, typical_times
 from orch.dashboard_versions import Changelog, Release
 from orch.history import UNKNOWN, HistoryLine, history_lines, history_path
 from orch.queue_status import MERGE_QUEUE, Item, Part, recent_merges
-from orch.repo import PRINTABLE_NAME_PATTERN, repo_host
+from orch.repo import REPO_NAME_PATTERN, repo_host
 from orch.status_file import (FORMAT, NEEDS_HUMAN, PARTS, PAUSES, RUNNING, UP_NEXT, parts_of,
                               status_path)
 
@@ -123,7 +124,7 @@ TYPICAL_SECONDS = 30 * 24 * 60 * 60
 
 # An issue as orch.blockers' reference names it: #<n>, or <owner>/<name>#<n>.
 # Nine digits at most: a longer number is no issue's, and int may refuse it.
-REFERENCE = re.compile("(?P<repo>%s)?#(?P<number>[0-9]{1,9})" % PRINTABLE_NAME_PATTERN)
+REFERENCE = re.compile("(?P<repo>%s)?#(?P<number>[0-9]{1,9})" % REPO_NAME_PATTERN)
 
 
 class Status(NamedTuple):
@@ -176,7 +177,7 @@ def _age(value: object, now: float) -> Optional[int]:
 def _repo_url(repo: Optional[str]) -> Optional[str]:
     """The web address of <repo>, [HOST/]OWNER/REPO; None where it is no such
     name."""
-    if repo is None or not re.fullmatch(PRINTABLE_NAME_PATTERN, repo):
+    if repo is None or not re.fullmatch(REPO_NAME_PATTERN, repo):
         return None
     return "https://" + (repo if repo_host(repo) else "github.com/" + repo)
 
@@ -223,7 +224,7 @@ def _status_read(volume: str, now: float) -> Status:
     """What the status file of the clone at <volume> tells at <now>."""
     try:
         with _own_open(volume, status_path(volume)) as f:
-            status = json.loads(f.read().decode("utf-8", "replace"))
+            status = json.loads(f.read().decode("utf-8", "replace"), parse_int=json_int)
     except (FileNotFoundError, NotADirectoryError):
         return Status(NEEDS_UPDATE)
     except (OSError, ValueError, RecursionError):

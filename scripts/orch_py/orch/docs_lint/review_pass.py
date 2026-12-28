@@ -14,11 +14,12 @@ loop section, while every caller invokes it and orch-review keeps no copy
 from __future__ import annotations
 
 import re
-from typing import List, Sequence, Tuple
+from typing import List, Sequence
 
 from orch.common import trim
-from orch.docs_lint.markdown import (flat_lines, judge_files, md_section, md_section_first_block,
-                                     skill_body_of, skill_description_of)
+from orch.docs_lint.markdown import (NotRead, flat_lines, judge_files, md_section,
+                                     md_section_first_block, read_file, skill_body_of,
+                                     skill_description_of)
 from orch.docs_lint.skills import QUICK, StepRun, quick_steps_refer
 from orch.docs_lint.tokens import Site, scan_names_token
 
@@ -147,14 +148,17 @@ def scan_cheapest_test(root: str) -> List[str]:
     paragraph, and one when the copies differ. An agent missing or unreadable
     gives its own line and is compared with nothing; the other's paragraph is
     still checked for being there."""
-    copies: List[Tuple[str, str]] = []
+    agents = [(path, read_file(root, path)) for path in TDD_AGENTS]
+    paragraphs = [(path, cheapest_paragraph(lines)) for path, lines in agents
+                  if not isinstance(lines, NotRead)]
+    # With no paragraph in any agent, judge compares nothing, so the empty pair
+    # is never read.
+    first_path, first_paragraph = next((pair for pair in paragraphs if pair[1]), ("", ""))
 
     def judge(path: str, lines: List[str]) -> List[str]:
         paragraph = cheapest_paragraph(lines)
         if not paragraph:
             return ["%s: %s has no paragraph led by %s" % (path, TDD, CHEAPEST)]
-        copies.append((path, paragraph))
-        first_path, first_paragraph = copies[0]
         if paragraph == first_paragraph:
             return []
         return ["%s: the %s paragraph differs from %s's" % (path, CHEAPEST, first_path)]

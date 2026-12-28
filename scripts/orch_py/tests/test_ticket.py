@@ -226,6 +226,8 @@ def test_block_takes_a_ticket_number_given_with_a_leading_zero(seed):
     (ticket_block, "abc", "801", "not a plain issue number: abc"),
     (ticket_unblock, "802", "", "--by must be plain issue numbers, got nothing"),
     (ticket_block, "802", "801,x1", "--by must be plain issue numbers, got: 801,x1"),
+    pytest.param(ticket_block, "802", "801," + "9" * 5000,
+                 "--by must be plain issue numbers, got: 801," + "9" * 5000, id="5000-digits"),
     (ticket_unblock, "803", "801",
      "ticket #803 is closed - its blocking edges can no longer change anything"),
     (ticket_block, "96", "801",

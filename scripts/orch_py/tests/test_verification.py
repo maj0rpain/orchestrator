@@ -75,6 +75,11 @@ KNOBS = dict(VERIFICATION_KNOBS, ORCH_WAIT_BLOCK="10")
 # The text of a record's pid file that names no live process.
 DEAD_RUNNER = "99999999 x\n"
 
+# The pid files whose pid is no process id: one above the largest, and one of
+# more digits than int converts.
+IMPOSSIBLE_PIDS = pytest.mark.parametrize(
+    "pid", ["2147483648 x\n", "9" * 5000 + " x\n"], ids=["one-above-largest", "5000-digits"])
+
 # The lines a call prints when it replaces a live run, when it would replace a
 # replacement, and when it discards a finished result.
 REPLACED = ("orch: the working tree changed since this command's run began - that run is"
@@ -686,6 +691,18 @@ def test_stop_removes_a_record_it_did_not_signal_that_holds_no_status(repo, caps
     assert (code, capsys.readouterr().err, records(repo)) == (0, "", [])
 
 
+@IMPOSSIBLE_PIDS
+def test_stop_of_a_termed_run_with_an_impossible_pid_signals_nothing_and_removes_its_record(
+        repo, capsys, monkeypatch, pid):
+    bash_record(repo, "true", pid=pid, termed="\n")
+    signalled = []
+    monkeypatch.setattr(os, "killpg", lambda group, sig: signalled.append(group))
+
+    code = verify(repo, "stop", str(repo))
+
+    assert (code, capsys.readouterr().err, records(repo), signalled) == (0, "", [], [])
+
+
 def test_a_stale_live_run_whose_group_survives_the_kill_is_refused(
         repo, tmp_path, capsys, monkeypatch):
     command = endless(tmp_path)
@@ -955,6 +972,29 @@ def test_a_run_from_another_directory_is_handed_the_checkout_s_finished_result(
 
     assert verification.run(["run", command], run_context(Git(), env, str(repo))) == 0
     assert capsys.readouterr() == ("recorded\n", "")
+
+
+@IMPOSSIBLE_PIDS
+def test_an_overrun_run_with_an_impossible_pid_is_delivered_as_1_with_the_ceiling_warning(
+        repo, capsys, pid):
+    bash_record(repo, "true", pid=pid, out="partial\n", err="", status="1\n", overrun="7\n")
+
+    code = verify(repo, "run", "true")
+
+    assert (code, capsys.readouterr(), records(repo)) == (
+        1, ("partial\n", "orch: the run was still going after the ceiling of 7s"
+                         " (orchestrator.verification.timeout) and was stopped\n"), [])
+
+
+@pytest.mark.parametrize("status, exit_code", [
+    ("255", 255), ("256", 1), ("9" * 5000, 1), ("soon", 1),
+], ids=["largest", "one-above", "5000-digits", "word"])
+def test_a_status_no_process_can_have_is_delivered_as_1(repo, capsys, status, exit_code):
+    bash_record(repo, "true", pid=DEAD_RUNNER, out="done\n", err="", status=status + "\n")
+
+    code = verify(repo, "run", "true")
+
+    assert (code, capsys.readouterr(), records(repo)) == (exit_code, ("done\n", ""), [])
 
 
 def test_a_stale_finished_result_is_discarded_and_the_run_made_again(repo, tmp_path, capsys):

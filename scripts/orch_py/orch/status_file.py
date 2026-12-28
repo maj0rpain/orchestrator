@@ -202,8 +202,7 @@ class StatusFile:
     def claim_taken(self, claim: ClaimRow) -> None:
         """The tick took <claim>, which takes the place of any other on its issue: one
         the claims read listed there was freed since."""
-        self.claim_gone(claim.issue)
-        self.claims.append(claim)
+        self.claims = [held for held in self.claims or [] if held.issue != claim.issue] + [claim]
 
     def issues_listed(self, rows: Sequence[Union[StateRow, FlowRow]]) -> None:
         """A listing answered <rows>: their titles, and which carry needs-human."""

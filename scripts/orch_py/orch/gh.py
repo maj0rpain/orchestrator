@@ -1305,12 +1305,13 @@ def state_labels_by_issue(text: str) -> Dict[int, Tuple[str, List[str]]]:
 def commits_query(shas: Sequence[str], commit_fields: str, repository_fields: str = "") -> str:
     """The GraphQL query that asks each commit of <shas>, under an alias of its
     own, for its SHA and the <commit_fields>, and the queried repository for
-    the <repository_fields>, which open with a space."""
+    the <repository_fields>."""
     commits = "".join(
         ' c%d: object(oid: "%s") { ... on Commit { oid %s } }' % (i, sha, commit_fields)
         for i, sha in enumerate(shas))
+    repository = " " + repository_fields if repository_fields else ""
     return ("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
-            + repository_fields + commits + " } }")
+            + repository + commits + " } }")
 
 
 # The --jq step that refuses a commit GitHub does not hold, so that gh fails.
@@ -1326,7 +1327,7 @@ def merged_by_query(shas: Sequence[str]) -> str:
         shas,
         "associatedPullRequests(first: 100)"
         " { nodes { number repository { nameWithOwner } merged baseRefName } }",
-        " nameWithOwner")
+        "nameWithOwner")
 
 
 # The --jq beside it: one line a commit, the queried repository's name, the
@@ -1365,7 +1366,7 @@ COMMITS_WITH_CHECKS_JQ = (
 )
 
 
-def commit_has_checks(value: object) -> Tuple[str, bool]:
+def checks_by_commit(value: object) -> Tuple[str, bool]:
     """One decoded COMMITS_WITH_CHECKS_JQ array as its commit's SHA and whether
     the commit has a check. Raises Unparsed "gh answered a listing that does
     not parse" on a value that is not one."""
@@ -3116,7 +3117,7 @@ class Gh:
         status, in one read. Unparsed on an answer that does not parse or
         leaves a commit out."""
         answered = self._by_commit(shas, commits_query(shas, "statusCheckRollup { state }"),
-                                   COMMITS_WITH_CHECKS_JQ, commit_has_checks)
+                                   COMMITS_WITH_CHECKS_JQ, checks_by_commit)
         return {sha for sha, has_checks in answered.items() if has_checks}
 
     def prs_merged_by(self, shas: Sequence[str], base: str) -> List[int]:

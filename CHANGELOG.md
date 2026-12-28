@@ -1,5 +1,25 @@
 # Changelog
 
+## 7.15.45
+
+A number too long, or too large, to be what it stands for no longer ends a command, a watcher's session or the dashboard's page with a traceback (#7126). The shared number tests take at most 20 digits, so a longer number in a file or log the plugin keeps is read as a word is: a stored wait starts afresh, the side-checkout sweep passes over such an issue, `review begin` takes the default budget and refuses such an iteration with its usual message. A record's pid above 2147483647 names no process, and a verification run's status above 255 is delivered as exit 1. A session log's usage reset past the year 9999, or of 0 or less, is no reset, so the watcher pauses for an hour as for a limit that names none. The dashboard shows a weekly Claude usage only from 0% to 1000%, and an odd one in one log costs that reading alone, where it failed the page for every autopilot.
+
+## 7.15.44
+
+The form of a [HOST/]OWNER/REPO name has one definition, `REPO_NAME_PATTERN` in the repo module (`repo`), which the autopilot container's `REPO` check and the dashboard's links both use (#7108). The container module spelled the same form a second time, so a change to one could miss the other. Nothing changes for users: the container accepts and refuses the same `REPO` values with the same messages, and the dashboard links the same names.
+
+The handoff check states its rule that a required section stands exactly once, with the missing and repeated messages, in one place that the handoff report and the `## Autopilot` block report share, and `handoff post` names the block as always required, which its autopilot-only guard already made certain (#7131). Every message, exit status and posted comment stays as it was.
+
+The tests of `orch.sh autopilot tick` lose seven small faults (#7132). A test that plants a session log under a literal date now states its claim's start beside it, each failed read is seeded one way, and the operation by which the merge queue reads a PR has one name in the tests of the queue and of the status file's reasons. The setup of two failed runs with one rerun refused is stated once, and one test and one case that repeated what others assert are gone. Every behaviour asserted before is still asserted. The change is test-only: nothing the plugin does changes.
+
+Five spots in the watcher's and the merge queue's step code read more plainly (#7133). The watch names the look record's path as a file, the merge queue's steps reach the queue's status in one link from what they share, a claim taken is noted without relying on another method's side effect, the step that makes the CI stop no longer answers a value that never varies, and a failed merge batch's map from Actions run to rerun stage is named for what it holds. What the watcher does, logs and writes does not change.
+
+Three names around the gh adapter's batched GraphQL reads now say what they hold (#7134). `commits_query` takes both of its field selections plain and adds the separator itself, the row builder of a commit's checks is `checks_by_commit`, no longer named like a yes/no check, and `pr release` holds the referenced issues' states in `answered`. Every request, message and exit code stays the same.
+
+Three rules of the docs linter are easier to read (#7137). The agent frontmatter rule and the cheapest-test rule now read what they need from other files in the open, through `read_file`, where a callback they give `judge_files` used to record it from one file for the next. The stop text rule checks the skills in a helper of its own, `_stop_text_drift`, rather than in a function nested two deep. The docstring of `judge_files` states the convention. The findings the linter reports keep their wording and their order.
+
+Two test helpers now follow the coding standards. Both of the dashboard's tests of a history file that is a link assert through the shared helper `history_shown` (#7061), and the `branch sync` tests' helper `stopped_at_a_retry` takes the repository and main's tip as two parameters named for what they hold, in place of a pair named after one fixture (#7116). Every test keeps its name, its cases and what it asserts. The change is test-only: nothing the plugin does changes.
+
 ## 7.15.43
 
 `scripts/autopilot-up.py`'s busy line no longer names an earlier session's phase (#7014). While a live run has no session log of its own yet, as when it waits out a GitHub API rate limit, the line reads `busy: #<n> ?`, where it took the phase of the issue's newest log however old. Which projects count as busy does not change.

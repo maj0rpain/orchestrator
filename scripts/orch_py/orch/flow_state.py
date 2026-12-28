@@ -38,7 +38,8 @@ import time
 from collections import namedtuple
 from types import MappingProxyType
 
-from orch.common import ORCH_DIR_NAME, UTC_STAMP_FORMAT, die, file_write_atomic, plain_number
+from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, die, file_write_atomic,
+                         int_as_test_reads, plain_number)
 from orch.host import flow_cmd
 from orch.jq import jq_tostring
 
@@ -211,17 +212,39 @@ def _refuse_constant(name: str) -> Any:
     raise ValueError("not JSON: " + name)
 
 
+def _state_int(text: str) -> Union[int, str]:
+    """The JSON integer <text>, for json.loads's parse_int: <text> itself when
+    it has more digits than a plain number (int_as_test_reads), so a reader
+    takes it as it takes a word. Not the float json_int gives: that may be an
+    infinity, which the next write would store and the next read refuse."""
+    value = int_as_test_reads(text)
+    return text if value is None else value
+
+
+def _state_float(text: str) -> Union[float, str]:
+    """The JSON number <text>, one with a point or an exponent, for json.loads's
+    parse_float: <text> itself when it is too large for a float, as _state_int
+    gives an integer too long, so that no write stores an infinity."""
+    # Deferred: the hooks load this module, and a state file rarely holds a float.
+    import math
+
+    value = float(text)
+    return text if math.isinf(value) else value
+
+
 def _state_object(path: str) -> Optional[Dict[str, Any]]:
     """The JSON object the state file at <path> holds, read as bytes and
-    decoded as UTF-8 with any bad byte replaced. None when there is no file
-    or it cannot be read, or when it is not exactly one JSON object (null,
-    an array, truncated JSON, trailing text, a second value or a NaN or
+    decoded as UTF-8 with any bad byte replaced, its integers as _state_int
+    and its other numbers as _state_float reads them. None when there is no
+    file or it cannot be read, or when it is not exactly one JSON object
+    (null, an array, truncated JSON, trailing text, a second value or a NaN or
     Infinity included)."""
     import json
 
     try:
         with open(path, "rb") as f:
-            state = json.loads(f.read().decode("utf-8", "replace"), parse_constant=_refuse_constant)
+            state = json.loads(f.read().decode("utf-8", "replace"), parse_int=_state_int,
+                               parse_float=_state_float, parse_constant=_refuse_constant)
     except (OSError, ValueError, RecursionError):
         # A text nested too deep is a RecursionError.
         return None

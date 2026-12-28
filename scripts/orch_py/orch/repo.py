@@ -28,8 +28,8 @@ REPO_REMEDY = REPO_CAUSE + " - set GH_REPO=<owner>/<repo>"
 # One segment of a name: only characters a GitHub host, owner or repo name can
 # hold.
 SEGMENT_PATTERN = r"[A-Za-z0-9._-]+"
-# A [HOST/]OWNER/REPO name of such segments: what a link may be built from.
-PRINTABLE_NAME_PATTERN = "%s(/%s){1,2}" % (SEGMENT_PATTERN, SEGMENT_PATTERN)
+# The form of a [HOST/]OWNER/REPO name, built of such segments.
+REPO_NAME_PATTERN = "%s(/%s){1,2}" % (SEGMENT_PATTERN, SEGMENT_PATTERN)
 OWNER_NAME_PATTERN = "%s/%s" % (SEGMENT_PATTERN, SEGMENT_PATTERN)
 
 

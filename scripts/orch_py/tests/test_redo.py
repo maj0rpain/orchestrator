@@ -129,6 +129,10 @@ def test_a_stopped_loop_redoes_back_to_implement_retiring_the_attempt(root, seed
         "review/pre-redo-1/iteration-05.md"]
 
 
+def test_a_redo_count_of_5000_digits_counts_on_from_0():
+    assert redo.redo_retire_plan("21", SLUG, BRANCH, "9" * 5000) == ("1", False)
+
+
 def untouched(root, store):
     """What a refused or failed redo must leave as it was: the state file,
     the files under .orchestrator/ and the store."""
