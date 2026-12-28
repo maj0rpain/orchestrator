@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.41
+
+The tests of `orch.sh branch sync` and of the autopilot's syncs read the tip of a branch on their bare origin from its loose ref file, and start git only where the ref is packed or absent (#7009). One shared helper, `loose_tip`, holds that read. Every test keeps its name, its cases and what it asserts. The change is test-only: nothing the plugin does changes.
+
 ## 7.15.40
 
 The tests that stop a real process group through the verification noun no longer fail on a loaded machine (#7123). They cut the grace of a stop to 0.3 or 0.1 seconds, which made it a deadline on the group's death, and a group that missed it failed CI on a PR that had nothing to do with it. Each now waits for the death for up to 5 seconds, the product's own grace, and still goes on as soon as the group is gone. Every test keeps its name, its cases and what it asserts. The change is test-only: nothing the plugin does changes.
