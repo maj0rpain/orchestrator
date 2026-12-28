@@ -768,7 +768,24 @@ def test_with_no_reading_there_is_no_usage(machine):
     assert machine.data()["usage"] is None
 
 
-@pytest.mark.parametrize("use", ["half", None, float("nan"), float("inf")])
+@pytest.mark.parametrize("use, percent", [(0, 0), (1.2, 120), (10, 1000)])
+def test_a_use_from_none_to_ten_times_the_limit_is_shown(machine, use, percent):
+    machine.log_put("shop", LOG, limits(use, NOW))
+
+    assert machine.data()["usage"]["percent"] == percent
+
+
+def test_a_use_of_4300_digits_costs_only_its_own_reading(machine):
+    machine.status("blog")
+    machine.status("shop")
+    machine.log_put("shop", LOG, limits(int("9" * 4300), NOW))
+
+    data = machine.data()
+
+    assert ([repo["project"] for repo in data["repos"]], data["usage"]) == (["blog", "shop"], None)
+
+
+@pytest.mark.parametrize("use", ["half", None, True, float("nan"), float("inf"), -0.1, 10.1])
 def test_a_reading_that_tells_no_use_is_none(machine, use):
     machine.log_put("shop", LOG, limits(0.3, NOW - 60), limits(use, NOW))
     machine.log_put("odd", LOG, *UNKNOWN)
@@ -776,7 +793,7 @@ def test_a_reading_that_tells_no_use_is_none(machine, use):
     assert machine.data()["usage"]["percent"] == 30
 
 
-@pytest.mark.parametrize("resets", ["soon", None, float("inf"), 10 ** 30])
+@pytest.mark.parametrize("resets", ["soon", None, True, 0, float("inf"), 10 ** 30, 253402300800])
 def test_a_reading_that_tells_no_reset_still_tells_the_use(machine, resets):
     machine.log_put("shop", LOG, limits(0.3, NOW, resets=resets))
 

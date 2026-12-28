@@ -19,8 +19,8 @@ import os
 import re
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
-from orch.autopilot_session import epoch_iso, iso_epoch
-from orch.common import json_object
+from orch.autopilot_session import epoch_iso, iso_epoch, logged_reset
+from orch.common import is_json_number, json_object
 from orch.liveness import log_start, logs_dir
 
 # The most steps told of a session, and the most characters of each text.
@@ -35,6 +35,8 @@ START_BYTES = 64 * 1024
 
 USAGE_EVENT = "rate_limit_event"
 WEEK = "seven_day"
+# The most use a reading may tell, as a fraction of the limit: 1000%.
+USE_MAX = 10
 
 
 class LogFile(NamedTuple):
@@ -175,27 +177,23 @@ def _written_at(event: Dict[str, Any]) -> Optional[int]:
     return iso_epoch(re.sub(r"\.[0-9]+Z$", "Z", written))
 
 
-def _reset_time(epoch: Any) -> Optional[str]:
-    """The timestamp of <epoch>, None where it is no time."""
-    try:
-        return epoch_iso(int(epoch))
-    except (TypeError, ValueError, OverflowError, OSError):
-        return None
-
-
 def _usage(event: Dict[str, Any], started: int) -> Optional[Usage]:
-    """The usage reading <event> is, None for none. One that tells no time
-    counts from when its session <started>."""
+    """The usage reading <event> is, None for none, as where its use is no
+    number from 0 to USE_MAX. One that tells no time counts from when its
+    session <started>."""
     if event.get("type") != USAGE_EVENT:
         return None
     try:
         window = event["rate_limit_info"]["unifiedWindows"][WEEK]
-        percent = round(window["utilization"] * 100)
-    except (KeyError, TypeError, ValueError, OverflowError):
-        # Another window's event, or a shape or a number that is no reading.
+        use = window["utilization"]
+    except (KeyError, TypeError):
+        # Another window's event, or a shape that is no reading.
         return None
+    if not (is_json_number(use) and 0 <= use <= USE_MAX):
+        return None
+    reset = logged_reset(window.get("resetsAt"))
     written = _written_at(event)
-    return Usage(percent, _reset_time(window.get("resetsAt")),
+    return Usage(round(use * 100), None if reset is None else epoch_iso(reset),
                  started if written is None else written)
 
 

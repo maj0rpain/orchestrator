@@ -13,6 +13,7 @@ every run:
   zeros), int_as_test_reads (an integer as bash's test reads it), and
   is_number and is_positive_number, the decimal-number tests, with
   MAX_DIGITS, the most digits each takes, a decimal number's fraction apart;
+  and is_json_number, whether a value read from JSON is a number;
 - the whitespace and words: SPACE, the ASCII set bash's [:space:] names,
   trim over it, IFS, the characters bash's read splits on, read_words, the
   split bash's read -r makes, and require_poll_knobs, the check a waiting
@@ -247,6 +248,12 @@ def is_positive_number(text: str) -> bool:
     """Whether <text> is a number (is_number) above zero: some character of
     it neither a zero nor the point."""
     return is_number(text) and text.strip("0.") != ""
+
+
+def is_json_number(value: object) -> bool:
+    """Whether <value>, as json.loads gives it, is a number, never a boolean.
+    It may be of any size, a NaN or an infinity."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def require_poll_knobs(knobs: Sequence[Tuple[str, str]], code: int = 1) -> None:

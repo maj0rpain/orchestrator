@@ -23,7 +23,7 @@ import pytest
 
 from conftest import (API_LIMIT, SideCheckouts, fake, hold_flow, iso, main_checkout_lookups,
                       marker_of, orch_autopilot)
-from orch import autopilot, liveness
+from orch import autopilot, history, liveness
 from orch.gh_fake import FakeGh
 from orch.git_fake import FakeGit
 from orch.repo import RepoPin
@@ -792,6 +792,57 @@ def test_a_rejecting_event_with_no_resets_at_falls_back_to_the_hour(w):
            + "Claude AI usage limit reached|%d\n" % R2)
 
     assert (kind(w), w.limit()) == ("limited", iso(NOW + 3600) + "\n")
+
+
+def rejecting(resets):
+    """A log whose five-hour window rejects, its resetsAt the JSON text <resets>."""
+    return rl_event("rejected", 1, "RESETS", "allowed", 0.2, R3).replace('"RESETS"', resets) + "\n"
+
+
+@pytest.mark.parametrize("log", [
+    ndjson_with("Claude AI usage limit reached|" + "9" * 5000),
+    ndjson_with("Claude AI usage limit reached|0"),
+    rejecting("9" * 20),
+    rejecting("1e999"),
+    rejecting("NaN"),
+    rejecting("253402300800"),
+    rejecting("0"),
+    rejecting("true"),
+], ids=["text-5000-digits", "text-0", "20-digits", "1e999", "nan", "past-the-year-9999", "0",
+        "boolean"])
+def test_a_limit_with_an_impossible_reset_names_none_and_pauses_for_an_hour(w, log):
+    assert ended(w, log) == 0
+
+    assert (kind(w), w.limit()) == ("limited", iso(NOW + 3600) + "\n")
+    assert "falls back to a one-hour limit pause, until %s" % iso(NOW + 3600) in w.last_comment()
+
+
+@pytest.mark.parametrize("resets,reset", [
+    ("253402300799", "9999-12-31T23:59:59Z"),
+    ("253402300799.5", "9999-12-31T23:59:59Z"),
+    ("%d.9" % R2, iso(R2)),
+    ('"%d"' % R2, iso(R2)),
+], ids=["last-moment", "last-moment-fraction", "fraction", "digits-text"])
+def test_a_rejecting_window_s_reset_is_named_to_the_second(w, resets, reset):
+    ended(w, rejecting(resets))
+
+    assert (kind(w), w.limit()) == ("limited", reset + "\n")
+    assert "which resets %s" % reset in w.last_comment()
+
+
+def test_of_two_rejecting_windows_the_one_with_an_impossible_reset_is_left_out(w):
+    ended(w, rl_event("rejected", 1, 10 ** 19, "rejected", 1, R3) + "\n")
+
+    assert (kind(w), w.limit()) == ("limited", iso(R3) + "\n")
+
+
+def test_an_impossible_five_hour_reset_starts_no_limit_pause_and_the_end_is_recorded(w):
+    code = ended(w, rl_event("allowed", 0.9, 10 ** 19, "allowed", 0.2, R3) + "\n")
+
+    assert (code, kind(w), w.limit()) == (0, "failure", None)
+    assert "the session exited with code 1" in w.last_comment()
+    with open(history.history_path(w.main)) as f:
+        assert [line.result for line in history.history_lines(f.read())] == ["failed"]
 
 
 def test_no_reset_with_a_later_early_pause_keeps_the_hour_fallback_in_the_comment(w):
