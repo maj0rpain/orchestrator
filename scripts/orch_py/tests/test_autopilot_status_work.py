@@ -461,7 +461,8 @@ def test_a_pr_of_the_open_batch_renamed_since_the_last_file_has_its_new_title(t)
 
 
 def test_a_state_begins_anew_with_another_pr(t):
-    alone(t)
+    t.set("merge-batch", "1")
+    t.full()
     for issue, pr in ((7, 12), (8, 13)):
         t.approved(issue, pr)
         t.seed.checks(pr, "all", "pending")
