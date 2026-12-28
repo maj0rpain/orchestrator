@@ -37,8 +37,8 @@ from pathlib import Path
 import pytest
 
 from conftest import (EXCLUDE_LINES, GITHUB_ORIGIN, CloseRaising, CountingGh, CountingGit,
-                      ReadCountingGit, SideCheckouts, block_archive, fake, hold_flow,
-                      linked_worktree, opens_tally, outcome, sha_of, wt_dir)
+                      ReadCountingGit, SideCheckouts, block_archive, exclude_of, fake,
+                      hold_flow, linked_worktree, opens_tally, outcome, sha_of, wt_dir)
 from orch import side_checkout
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
@@ -58,12 +58,12 @@ UNREADABLE = "orch: could not read the checkouts - git worktree list failed\n"
 def clone_git(tmp_path, cls=FakeGit, **kwargs):
     """The checkout at tmp_path as a <cls>, a FakeGit, made with <kwargs>:
     origin on GitHub, main and uat branch names, its common directory
-    tmp_path/git-dir, and no local branch yet."""
+    tmp_path/.git, and no local branch yet."""
     git = cls(remotes=GITHUB_ORIGIN, toplevel=str(tmp_path), branches={}, **kwargs)
     git.seed("is_branch_name", "main", answer=True)
     git.seed("is_branch_name", "uat", answer=True)
-    (tmp_path / "git-dir" / "info").mkdir(parents=True)
-    git.seed("git_common_dir", answer=str(tmp_path / "git-dir"))
+    (tmp_path / ".git" / "info").mkdir(parents=True)
+    git.seed("git_common_dir", answer=str(tmp_path / ".git"))
     return git
 
 
@@ -903,7 +903,7 @@ class Adding(Clone):
 
     def addable(self, name, base="main"):
         path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
-        gitdir = self.tmp_path / "git-dir" / "worktrees" / name
+        gitdir = self.tmp_path / ".git" / "worktrees" / name
         main_git = self.git.at(self.main)
         main_git.seed("fetch_branch", base, answer=None)
         main_git.seed("worktree_add_detached", path, "refs/remotes/origin/" + base, answer=None)
@@ -922,7 +922,7 @@ def test_add_prints_the_new_side_checkout_s_path_alone_its_sweep_on_stderr(capsy
 
     assert add(capsys, adding, "Alpha") == (0, path + "\n", "no finished side checkouts\n")
     assert marker.read_text() == ""
-    assert (adding.tmp_path / "git-dir" / "info" / "exclude").read_text() == EXCLUDE_LINES
+    assert exclude_of(adding.tmp_path).read_text() == EXCLUDE_LINES
 
 
 def test_add_with_an_issue_writes_it_into_the_marker(capsys, adding):
@@ -1029,7 +1029,7 @@ def test_add_refuses_a_path_git_still_records_a_deleted_worktree_at_naming_the_r
         "orch: side checkout %s is gone from disk, but git still records a worktree there -"
         " run git worktree remove %s, or git worktree prune, then add it again\n" % (path, path))
     assert recording.git.asked == []
-    assert not (tmp_path / "git-dir" / "info" / "exclude").exists()
+    assert not exclude_of(tmp_path).exists()
 
 
 def test_add_dies_when_the_worktree_list_cannot_be_read_fetching_and_adding_nothing(

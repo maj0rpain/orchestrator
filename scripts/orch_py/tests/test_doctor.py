@@ -60,7 +60,7 @@ def checkout_git(tmp_path, origin=ORIGIN, origin_head=None, exclude=EXCLUDE_LINE
                  git_class=FakeGit, **kwargs):
     """A <git_class> checkout at tmp_path, <origin> its origin remote (none when
     None) and origin/HEAD naming <origin_head>; main, develop and trunk are
-    branch names. Its common directory is tmp_path/git-dir, its info/exclude
+    branch names. Its common directory is tmp_path/.git, its info/exclude
     holding <exclude> (none when None); <kwargs> go to <git_class>. Its working
     tree is clean, and it is the clone's one worktree."""
     git = git_class(remotes={} if origin is None else {"origin": origin}, toplevel=str(tmp_path),
@@ -68,10 +68,10 @@ def checkout_git(tmp_path, origin=ORIGIN, origin_head=None, exclude=EXCLUDE_LINE
     for name in ("main", "develop", "trunk"):
         git.seed("is_branch_name", name, answer=True)
     git.seed("origin_head_branch", answer=origin_head)
-    common = tmp_path / "git-dir"
+    common = tmp_path / ".git"
     (common / "info").mkdir(parents=True, exist_ok=True)
     if exclude is not None:
-        (common / "info" / "exclude").write_text(exclude)
+        exclude_of(tmp_path).write_text(exclude)
     git.seed("git_common_dir", answer=str(common))
     git.at(str(tmp_path)).seed("dirty_paths", answer=[])
     git.seed("worktree_list", answer=[Worktree(str(tmp_path), "main")])
