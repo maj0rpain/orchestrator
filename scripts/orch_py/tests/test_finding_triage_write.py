@@ -60,6 +60,32 @@ def label_writes(orch):
     return writes
 
 
+class StateReadsGh(FakeGh):
+    """The gh fake, adding each read of state and labels to <reads>: the list
+    of numbers a many-issue read is handed, the number a single-issue one is."""
+
+    def __init__(self, *args, reads, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.reads = reads
+
+    def issues_state_labels(self, numbers):
+        self.reads.append(list(numbers))
+        return super().issues_state_labels(numbers)
+
+    def issue_state_labels(self, n):
+        self.reads.append(n)
+        return super().issue_state_labels(n)
+
+
+@pytest.fixture
+def state_reads(orch):
+    """The reads of state and labels <orch>'s gh fake is asked for, in order:
+    its gh_class set to a StateReadsGh keeping them in this fresh list."""
+    reads = []
+    orch.gh_class = functools.partial(StateReadsGh, reads=reads)
+    return reads
+
+
 @pytest.fixture
 def comment(tmp_path):
     path = tmp_path / "comment.md"
@@ -567,6 +593,15 @@ def test_bundle_files_the_bundle_and_closes_each_member_into_it(
     assert sorted(seed.labels_of(13)) == ["enhancement", "ready-for-human", "review:nit"]
 
 
+def test_a_new_bundle_reads_all_its_members_in_one_read(seed, new_bundle, state_reads):
+    for m in (11, 12, 13):
+        triaged(seed, m, "review:major", "ready-for-agent", "bug")
+    seed.next_issue(20)
+
+    assert new_bundle("ready-for-agent", "bug", "12", "11", "13") == (0, "20\n", "")
+    assert state_reads == [[12, 11, 13]]
+
+
 BUNDLE_USAGE = (
     "orch: usage: orch.sh finding-triage bundle --title <t> --body-file <f> --state"
     " <ready-for-agent|ready-for-human> --category <bug|enhancement> <member>...\n"
@@ -620,6 +655,9 @@ def test_a_body_file_that_cannot_be_read_dies_naming_it_before_any_gh_call(
 
 
 MEMBER_11 = ("review:major", "ready-for-agent", "bug")
+MEMBERS_UNREAD = ("orch: gh could not read the state and labels of the members: HTTP 502: Bad"
+                  " Gateway - no member was touched\n")
+NOT_AN_ISSUE = "orch: #%d is not an issue of this repo - no member was touched\n"
 
 
 @pytest.mark.parametrize(
@@ -640,11 +678,9 @@ MEMBER_11 = ("review:major", "ready-for-agent", "bug")
       "11 13", "--category enhancement, but issue #11 carries 'bug' - a bundle is a bug"
       " whenever any member is"),
      (("review:nit", "ready-for-agent", "bug"), "ready-for-agent", "bug", "11",
-      "a new bundle needs at least 2 members - got #11 alone"),
-     (("review:nit", "ready-for-agent", "bug"), "ready-for-agent", "bug", "11 11",
-      "issue #11 is named twice")],
+      "a new bundle needs at least 2 members - got #11 alone")],
     ids=["no-review-label", "needs-triage", "both-ready", "looser-state", "looser-category",
-         "one-member", "named-twice"],
+         "one-member"],
 )
 def test_every_member_is_checked_before_any_write(
     seed, store, new_bundle, labels, state, category, order, message
@@ -681,15 +717,61 @@ def test_a_member_with_no_ready_label_is_sent_to_finding_triage_as_the_host_name
     assert snapshot(store) == before
 
 
-def test_a_member_gh_cannot_read_dies_saying_no_member_was_touched(seed, store, new_bundle):
+def test_a_failed_read_of_the_members_dies_saying_no_member_was_touched(seed, store, new_bundle):
     triaged(seed, 11, *MEMBER_11)
     triaged(seed, 13, "review:nit", "ready-for-human", "enhancement")
-    seed.fail("adapter_issue_state_labels", GH_502)
+    seed.fail("adapter_issues_state_labels", GH_502)
     before = snapshot(store)
 
-    assert new_bundle("ready-for-human", "bug", "11", "13") == (
-        1, "", "orch: gh could not read issue #11: HTTP 502: Bad Gateway - no member was"
-               " touched\n")
+    assert new_bundle("ready-for-human", "bug", "11", "13") == (1, "", MEMBERS_UNREAD)
+    assert snapshot(store) == before
+
+
+def test_a_member_named_twice_is_refused_before_the_members_are_read(seed, store, new_bundle):
+    triaged(seed, 11, *MEMBER_11)
+    triaged(seed, 13, "review:nit", "ready-for-agent", "bug", state="closed")
+    seed.fail("adapter_issues_state_labels", GH_502)
+    before = snapshot(store)
+
+    assert new_bundle("ready-for-agent", "bug", "13", "11", "11") == (
+        1, "", "orch: issue #11 is named twice\n")
+    assert snapshot(store) == before
+
+
+# A member that is no issue of the repo - no such number, or a PR's, open or
+# closed: the state of the PR of that number, None where there is none.
+NO_ISSUE = pytest.mark.parametrize("pr_state", [None, "open", "closed"],
+                                   ids=["missing", "open-pr", "closed-pr"])
+
+
+def no_issue(seed, n, pr_state):
+    """#n as NO_ISSUE's <pr_state> has it: a PR carrying a member's labels,
+    or nothing at all."""
+    if pr_state is not None:
+        triaged(seed, n, *MEMBER_11, state=pr_state)
+        seed.pull(n)
+
+
+@NO_ISSUE
+def test_a_member_that_is_no_issue_of_the_repo_is_refused(seed, store, new_bundle, pr_state):
+    triaged(seed, 11, *MEMBER_11)
+    no_issue(seed, 99, pr_state)
+    before = snapshot(store)
+
+    assert new_bundle("ready-for-agent", "bug", "11", "99") == (1, "", NOT_AN_ISSUE % 99)
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("members, message", [
+    ("13 99", "orch: issue #13 is not open - a bundle takes open filed findings only\n"),
+    ("99 13", NOT_AN_ISSUE % 99),
+], ids=["closed-first", "missing-first"])
+def test_of_two_failing_members_the_first_named_is_the_one_refused(
+        seed, store, new_bundle, members, message):
+    triaged(seed, 13, *MEMBER_11, state="closed")
+    before = snapshot(store)
+
+    assert new_bundle("ready-for-agent", "bug", *members.split()) == (1, "", message)
     assert snapshot(store) == before
 
 
@@ -981,50 +1063,78 @@ def test_into_dies_on_a_closed_members_comments_it_cannot_read(
 
 
 @pytest.mark.parametrize(
-    "bundle, members, message",
-    [(("closed", "finding-bundle", "ready-for-agent", "bug"), "34",
-      "bundle #45 is not open - --into resumes an open bundle only"),
-     (("open", "ready-for-agent", "bug"), "34",
-      "issue #45 carries no 'finding-bundle' label - --into resumes a bundle only"),
-     (("open", "finding-bundle", "ready-for-agent", "bug"), "34 31",
-      "issue #31 is not open - a bundle takes open filed findings only"),
-     (("open", "finding-bundle", "ready-for-agent", "bug"), "34 35",
-      "issue #35 carries 'needs-triage' - a bundle takes findings already triaged to"
+    "members, message",
+    [("34 31", "issue #31 is not open - a bundle takes open filed findings only"),
+     ("34 35", "issue #35 carries 'needs-triage' - a bundle takes findings already triaged to"
       " ready-for-agent or ready-for-human only"),
-     (("open", "finding-bundle", "ready-for-agent", "bug"), "34 34",
-      "issue #34 is named twice")],
-    ids=["closed-bundle", "not-a-bundle", "closed-member", "needs-triage-member", "named-twice"],
+     ("34 34", "issue #34 is named twice")],
+    ids=["closed-member", "needs-triage-member", "named-twice"],
 )
-def test_into_checks_the_bundle_and_its_members_before_any_write(
-    orch, seed, store, bundle, members, message
-):
+def test_into_checks_the_members_before_any_write(orch, seed, store, members, message):
     triaged(seed, 31, "review:major", "ready-for-agent", "bug", state="closed")
     triaged(seed, 34, "review:major", "ready-for-agent", "bug")
     triaged(seed, 35, "review:nit", "needs-triage")
-    seed.issue(45, *bundle)
+    seed.issue(45, "open", "finding-bundle", "ready-for-agent", "bug")
     before = snapshot(store)
 
     assert orch("bundle", "--into", "45", *members.split()) == (1, "", "orch: %s\n" % message)
     assert snapshot(store) == before
 
 
-@pytest.mark.parametrize("after, n", [(0, 47), (1, 34)], ids=["bundle", "member"])
-def test_into_dies_on_a_read_gh_fails_saying_no_member_was_touched(orch, seed, after, n):
+@pytest.mark.parametrize("operation, message", [
+    ("adapter_issue_state_labels",
+     "orch: gh could not read issue #47: HTTP 502: Bad Gateway - no member was touched\n"),
+    ("adapter_issues_state_labels", MEMBERS_UNREAD),
+], ids=["bundle", "members"])
+def test_into_dies_on_a_read_gh_fails_saying_no_member_was_touched(
+        orch, seed, operation, message):
     triaged(seed, 34, "review:major", "ready-for-agent", "bug")
     seed.issue(47, "open", "finding-bundle", "ready-for-agent", "bug")
-    seed.fail_after("adapter_issue_state_labels", after, GH_502)
+    seed.fail(operation, GH_502)
     before = seed.settled()
 
-    assert orch("bundle", "--into", "47", "34") == (
-        1, "", "orch: gh could not read issue #%d: HTTP 502: Bad Gateway - no member was"
-               " touched\n" % n)
+    assert orch("bundle", "--into", "47", "34") == (1, "", message)
     assert seed.settled() == before
 
 
-def test_into_reads_each_member_once_and_checks_no_state_or_category(orch, seed):
-    triaged(seed, 36, "review:nit", "ready-for-human", "enhancement")
-    seed.issue(47, "open", "finding-bundle", "ready-for-agent", "bug")
-    seed.fail_after("adapter_issue_state_labels", 2, GH_502)
+@NO_ISSUE
+def test_into_refuses_a_member_that_is_no_issue_of_the_repo(
+        orch, seed, store, open_bundle, pr_state):
+    no_issue(seed, 99, pr_state)
+    if pr_state is not None:
+        seed.comment(99, "maj0rpain", "2026-10-01T09:00:00Z", bundled_into(63), "OWNER")
+    before = snapshot(store)
 
-    assert orch("bundle", "--into", "47", "36") == (0, "", "")
-    assert closed_into(seed, 36) == ("CLOSED", "duplicate", 47)
+    assert orch("bundle", "--into", "63", "61", "99") == (1, "", NOT_AN_ISSUE % 99)
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("members", ["34", "34 34"], ids=["once", "named-twice"])
+@pytest.mark.parametrize("bundle, message", [
+    (("closed", "finding-bundle"),
+     "orch: bundle #45 is not open - --into resumes an open bundle only\n"),
+    (("open", "bug"),
+     "orch: issue #45 carries no 'finding-bundle' label - --into resumes a bundle only\n"),
+], ids=["closed-bundle", "not-a-bundle"])
+def test_into_refuses_a_wrong_bundle_before_it_looks_at_the_members(
+        orch, seed, store, bundle, message, members):
+    triaged(seed, 34, "review:major", "ready-for-agent", "bug")
+    seed.issue(45, *bundle)
+    seed.fail("adapter_issues_state_labels", GH_502)
+    before = snapshot(store)
+
+    assert orch("bundle", "--into", "45", *members.split()) == (1, "", message)
+    assert snapshot(store) == before
+
+
+def test_into_reads_the_bundle_then_all_its_members_in_one_read_checking_no_state_or_category(
+    orch, seed, state_reads
+):
+    triaged(seed, 36, "review:nit", "ready-for-human", "enhancement")
+    triaged(seed, 37, "review:major", "ready-for-agent", "bug")
+    seed.issue(47, "open", "finding-bundle", "ready-for-agent", "bug")
+
+    assert orch("bundle", "--into", "47", "36", "37") == (0, "", "")
+    assert state_reads == [47, [36, 37]]
+    for m in (36, 37):
+        assert closed_into(seed, m) == ("CLOSED", "duplicate", 47)
