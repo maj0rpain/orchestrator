@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, FakeClock,
+from conftest import (CLAUDE, EXCLUDE_LINES, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, FakeClock,
                       answered, committed, exclude_of, fake, git_repo, hold_flow,
                       move_elsewhere, orch_review, pause_of, snapshot, unwritable_exclude,
                       wait_dir, waits)
@@ -113,7 +113,7 @@ def test_a_wait_excludes_the_plugin_s_directories(by_pr, seed):
 
     assert ci(by_pr, seed, "7") == 0
 
-    assert exclude_of(by_pr).read_text() == ".orchestrator/\n.scratch/\n"
+    assert exclude_of(by_pr).read_text() == EXCLUDE_LINES
 
 
 def test_an_exclude_file_that_cannot_be_written_refuses_a_wait_at_exit_2_making_no_wait_folder(

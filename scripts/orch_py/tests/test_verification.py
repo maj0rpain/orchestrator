@@ -40,6 +40,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import (
+    EXCLUDE_LINES,
     VERIFICATION_KNOBS,
     FakeClock,
     before_first_call,
@@ -203,7 +204,7 @@ def test_a_run_finishing_inside_the_call_is_delivered_whole_with_its_status(repo
 def test_a_run_excludes_the_plugin_s_directories(repo):
     assert verify(repo, "run", "true") == 0
 
-    assert exclude_of(repo).read_text() == ".orchestrator/\n.scratch/\n"
+    assert exclude_of(repo).read_text() == EXCLUDE_LINES
 
 
 def test_an_exclude_file_that_cannot_be_written_refuses_a_run_before_it_writes_anything(
@@ -315,7 +316,7 @@ def test_a_working_tree_git_cannot_read_is_refused_leaving_the_records_and_the_e
         1, "", "orch: could not read the working tree state: %s\n" % reason)
     assert records(repo) == [record.name]
     assert file_texts(record) == before
-    assert exclude_of(repo).read_text() == ".orchestrator/\n.scratch/\n"
+    assert exclude_of(repo).read_text() == EXCLUDE_LINES
 
 
 @pytest.mark.parametrize("argv, usage", [

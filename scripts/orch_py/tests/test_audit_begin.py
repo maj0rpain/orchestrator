@@ -11,8 +11,8 @@ from orch import audit
 from orch.cli import run_context
 from orch.git import Git
 from orch.git_fake import FakeGit
-from conftest import (AUDIT_CLOCK, AUDIT_USAGE, committed, exclude_of, git_repo, orch_audit,
-                      outcome)
+from conftest import (AUDIT_CLOCK, AUDIT_USAGE, EXCLUDE_LINES, committed, exclude_of,
+                      git_repo, orch_audit, outcome)
 
 HEAD = "0123456789abcdef0123456789abcdef01234567"
 # The run directory's stamp: AUDIT_CLOCK's UTC time.
@@ -53,7 +53,7 @@ def test_begin_makes_the_kind_s_run_directory_and_prints_its_absolute_path(root,
 def test_begin_makes_a_missing_info_directory_and_excludes_the_plugin_s_directories(root, capsys):
     assert orch_audit(checkout_git(root), "begin", "code") == 0
 
-    assert exclude_of(root).read_text() == ".orchestrator/\n.scratch/\n"
+    assert exclude_of(root).read_text() == EXCLUDE_LINES
 
 
 def test_begin_from_another_directory_records_the_handed_checkout_s_head(

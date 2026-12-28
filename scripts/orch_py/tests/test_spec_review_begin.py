@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (exclude_of, flow_state, orch_spec_review, refuse, refused_lines,
-                      reset_round_files, snapshot, state_json, unwritable_exclude)
+from conftest import (EXCLUDE_LINES, exclude_of, flow_state, orch_spec_review, refuse,
+                      refused_lines, reset_round_files, snapshot, state_json, unwritable_exclude)
 
 USAGE = "orch: usage: orch.sh spec-review begin <n> [--carry]\n"
 
@@ -184,7 +184,7 @@ def test_begin_excludes_the_plugin_s_directories(root, capsys, args):
     assert begin(root, *args) == 0
 
     assert capsys.readouterr() == ("%s/\n" % review_dir(root), "")
-    assert exclude_of(root).read_text() == ".orchestrator/\n.scratch/\n"
+    assert exclude_of(root).read_text() == EXCLUDE_LINES
 
 
 # --- a round whose apply died -----------------------------------------------------------

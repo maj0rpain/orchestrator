@@ -31,8 +31,8 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, FOREIGN_BLOCKER, FOREIGN_LEFT_OUT, FOREIGN_PARENT_NONE,
-                      GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT,
+from conftest import (AUTOPILOT, CLAUDE, EXCLUDE_LINES, FOREIGN_BLOCKER, FOREIGN_LEFT_OUT,
+                      FOREIGN_PARENT_NONE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT,
                       CloseReasonsRecorded, died_of, exclude_of, fake, hold_flow, labels_doc,
                       no_worktrees, report_path, save_report, seed_common_dir, seed_foreign_12,
                       snapshot, sub_issue_line, unreadable, unwritable_exclude,
@@ -41,10 +41,6 @@ from orch import ticket
 from orch.cli import run_context
 from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY
-
-
-# The git exclude file a `report save` that found none leaves.
-EXCLUDE_LINES = ".orchestrator/\n.scratch/\n"
 
 
 def orch_ticket(root, seed, *argv, env=None, gh=None, git=None, relative=False):
@@ -239,12 +235,12 @@ REFUSED_REPORTS = pytest.mark.parametrize("plant, message", [
 def test_a_refused_report_file_leaves_no_exclude_file_and_no_reports_directory(
         root, seed, capsys, tmp_path, plant, message):
     seed.offline()
-    report = tmp_path / "report.md"
-    plant(report)
+    refused = tmp_path / "report.md"
+    plant(refused)
 
     assert died_of(capsys, lambda: orch_ticket(root, seed, "report", "save", "700",
-                                               str(report))) == (
-        1, "", "orch: %s\n" % message.format(report))
+                                               str(refused))) == (
+        1, "", "orch: %s\n" % message.format(refused))
     assert not exclude_of(root).exists()
     assert not (root / ".orchestrator").exists()
 
@@ -255,12 +251,12 @@ def test_a_refused_report_file_keeps_the_report_saved_before(root, seed, capsys,
     seed.offline()
     report_path(root, 700).parent.mkdir(parents=True)
     report_path(root, 700).write_bytes(b"kept\n")
-    report = tmp_path / "report.md"
-    plant(report)
+    refused = tmp_path / "report.md"
+    plant(refused)
 
     assert died_of(capsys, lambda: orch_ticket(root, seed, "report", "save", "700",
-                                               str(report))) == (
-        1, "", "orch: %s\n" % message.format(report))
+                                               str(refused))) == (
+        1, "", "orch: %s\n" % message.format(refused))
     assert report_path(root, 700).read_bytes() == b"kept\n"
 
 
@@ -291,12 +287,10 @@ def test_an_exclude_file_that_cannot_be_written_stops_report_save_before_any_wri
 
 
 def test_under_a_relative_root_a_report_saves_and_shows_at_the_checkout_s_directory(
-        root, seed, capsys, tmp_path, elsewhere):
+        root, seed, capsys, report, elsewhere):
     seed.offline()
-    report = tmp_path / "report.md"
-    report.write_text("Ticket: #700\n")
 
-    assert orch_ticket(root, seed, "report", "save", "700", str(report), relative=True) == 0
+    assert orch_ticket(root, seed, "report", "save", "700", report, relative=True) == 0
     assert orch_ticket(root, seed, "report", "show", "700", relative=True) == 0
 
     assert capsys.readouterr() == ("Ticket: #700\n", "")
@@ -305,14 +299,12 @@ def test_under_a_relative_root_a_report_saves_and_shows_at_the_checkout_s_direct
 
 
 def test_under_a_relative_root_a_reports_directory_it_cannot_make_is_named_under_the_root(
-        root, seed, capsys, tmp_path, elsewhere):
+        root, seed, capsys, report, elsewhere):
     seed.offline()
     (root / ".orchestrator").write_text("not a directory\n")
-    report = tmp_path / "report.md"
-    report.write_text("Ticket: #700\n")
 
     assert died_of(capsys, lambda: orch_ticket(root, seed, "report", "save", "700",
-                                               str(report), relative=True)) == (
+                                               report, relative=True)) == (
         1, "", "orch: could not create repo/.orchestrator/reports\n")
     assert exclude_of(root).read_text() == EXCLUDE_LINES
 

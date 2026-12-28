@@ -31,8 +31,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (API_LIMIT, PROC_START as START, LabelWritesGh, hold_flow, iso,
-                      main_checkout_lookups, marker_of, orch_autopilot, proc_add,
+from conftest import (API_LIMIT, EXCLUDE_LINES, PROC_START as START, LabelWritesGh, hold_flow,
+                      iso, main_checkout_lookups, marker_of, orch_autopilot, proc_add,
                       seed_full_label_page, unreadable)
 from orch import autopilot, liveness, standing
 from orch.base_ci import BASE_COMMITS
@@ -500,7 +500,7 @@ def test_a_tick_excludes_the_plugin_s_directories(t, argv, record):
 
     assert t.tick(*argv) == 0
 
-    assert exclude_of(t).read_text() == ".orchestrator/\n.scratch/\n"
+    assert exclude_of(t).read_text() == EXCLUDE_LINES
 
 
 @pytest.mark.parametrize("argv", [(), ("--queue",)], ids=["a tick", "a queue tick"])

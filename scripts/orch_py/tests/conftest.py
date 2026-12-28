@@ -1167,6 +1167,11 @@ def git_identity(root):
     )
 
 
+# What a command that adds the git exclude lines leaves in an exclude file it
+# did not find, and appends to one holding neither line.
+EXCLUDE_LINES = ".orchestrator/\n.scratch/\n"
+
+
 def exclude_of(root):
     """The git exclude file of the clone whose main checkout is <root>, a
     Path: its Path."""
