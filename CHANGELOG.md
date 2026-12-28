@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.15.52
+
+The tests make a side checkout addable through one helper in place of two (#7185): `addable`, on the `Clone` test helper, seeds what `side-checkout add` asks of git for the tests of that verb, of the autopilot tick's pickup and of its base-breakage fix. The change is test-only: no command changes.
+
+The finished sweep carries what the merged-PR close of each finished checkout acts on, its issue, the flow's recorded PR and its branch, as one record with named fields, `CloseTarget` (#7191). It is built once, where the checkout is read, and held whole to the close, where a bare tuple was unpacked by position before. The change is internal: what the sweep prints, reads from GitHub, closes and removes stays as it was.
+
+Four tests of the finished side-checkout sweep take their gh fake that records reads of issue state from one fixture, `state_reads_gh`, where each built its own (#7192). The change is test-only: the sweep itself does not change.
+
+Three autopilot tests, two of the status file's reasons and one of its work items, set PR #12 up once, up to date with `main`, where they set it up behind `main` and then overrode that (#7197). They keep their names and what they assert. The change is test-only: nothing the plugin does changes.
+
 ## 7.15.51
 
 The quick autopilot's verdict on an issue comes from two functions in place of one (#7164): `listed_verdict` judges an issue from its listed row, and `named_verdict` an issue the caller named, the only one of the two that can answer `skip missing`. The one function before them took both inputs and silently ignored one. The change is internal: every line `orch.sh autopilot candidates` prints, and every GitHub read it makes, stays as it was.
