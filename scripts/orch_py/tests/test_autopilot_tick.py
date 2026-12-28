@@ -284,10 +284,12 @@ class Ticker:
     def pause(self, name, epoch):
         self.put(name, iso(epoch) + "\n")
 
-    def claim(self, n, host="this-host", phase="spec", live=False):
-        """A claim on issue #n by <host> at <phase>; with <live>, a run
-        record naming a process the fake /proc holds (see wrapping)."""
-        self.seed.claim(n, host=host, phase=phase)
+    def claim(self, n, host="this-host", phase="spec", live=False,
+              started="2026-01-01T00:00:00Z"):
+        """A claim on issue #n by <host> at <phase>, from <started>; with
+        <live>, a run record naming a process the fake /proc holds (see
+        wrapping)."""
+        self.seed.claim(n, host=host, phase=phase, started=started)
         if live:
             self.wrapping(n)
 
@@ -671,7 +673,7 @@ def test_another_clone_s_claim_under_this_hostname_is_left_held_and_this_clone_s
 
 def test_a_stale_stop_names_the_gone_pid_and_quotes_the_session_log_s_backstop_line(t):
     t.seed.issue(10, "open", "orch:review", "orch:running")
-    t.claim(10, phase="review")
+    t.claim(10, phase="review", started="2026-01-01T00:00:00Z")
     t.put("run/10.pid", "999999 1\n")
     log = t.path("logs", "10-review-20260101-000100.log")
     t.put("logs/10-review-20260101-000100.log",
@@ -689,8 +691,8 @@ def test_a_stale_stop_names_the_gone_pid_and_quotes_the_session_log_s_backstop_l
 
 def test_a_stale_stop_neither_names_nor_quotes_a_session_log_from_before_its_claim(t):
     t.seed.issue(10, "open", "orch:review", "orch:running")
-    t.claim(10, phase="review")
-    t.put("logs/10-review-20250101-000000.log",
+    t.claim(10, phase="review", started="2026-01-01T00:02:00Z")
+    t.put("logs/10-review-20260101-000100.log",
           autopilot.AUTOPILOT_BACKSTOP_PREFIX + "failure: an earlier session's\n")
     no_sessions = '{"format": 1}\n'
     t.put("history.jsonl", no_sessions)
@@ -698,7 +700,7 @@ def test_a_stale_stop_neither_names_nor_quotes_a_session_log_from_before_its_cla
     assert t.tick() == 0
     comment = t.seed.comments_of(10)[-1]
     assert "; no session log\n" in comment
-    assert "10-review-20250101-000000.log" not in comment
+    assert "10-review-20260101-000100.log" not in comment
     assert "an earlier session's" not in comment
     assert t.seed.claim_held(10) is False
     assert t.text("history.jsonl") == no_sessions
@@ -726,7 +728,7 @@ def test_a_stale_claim_whose_stop_cannot_land_is_contained_and_the_next_still_st
 
 def test_a_stale_claim_whose_stop_fails_once_keeps_its_records_for_the_next_tick(t):
     t.seed.issue(10, "open", "orch:spec", "orch:running")
-    t.claim(10)
+    t.claim(10, started="2026-01-01T00:00:00Z")
     t.put("run/10.pid", "999999 1\n")
     t.put("logs/10-spec-20260101-000100.log", "")
     t.seed.fail_times("adapter_issue_relabel", 1, "HTTP 500 relabel")

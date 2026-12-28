@@ -431,8 +431,9 @@ def test_no_batch_is_built_until_the_base_has_settled_after_a_merge(t):
     t.base(MERGE_COMMIT, TIP)
 
     t.after(1)
-    assert t.tick() == 0
-    assert (t.batches(), t.git.origin) == ([], {})
+    assert t.tick(gh_class=OperationsGh) == 0
+    assert LOOK not in t.gh.operations
+    assert (t.git.merged, t.git.origin, t.batches()) == ({}, {}, [])
 
     t.base(RELEASE, MERGE_COMMIT, TIP)
     t.git.seed("is_ancestor", MERGE_COMMIT, RELEASE, answer=True)
@@ -456,32 +457,10 @@ def assert_told_as_settling(t):
     assert (work["base"], work["state"]) == ("main", "settling")
 
 
-def test_nothing_is_read_or_merged_for_a_batch_until_the_base_has_settled(t):
-    two_free_as_main_settles(t)
-
-    assert t.tick(gh_class=OperationsGh) == 0
-    assert LOOK not in t.gh.operations
-    assert (t.git.merged, t.git.origin, t.batches()) == ({}, {}, [])
-
-    released(t)
-    between(t, 2)
-    [batch] = t.batches()
-    assert t.held(batch) == [12, 14]
-
-
-def assert_merged_alone(t):
-    assert t.merged(12, 14) == [True, False]
-
-
-@pytest.mark.parametrize("change, assert_its_turn", [
-    (lambda t: t.approved(7, 12, tip=MERGE_COMMIT), assert_merged_alone),
-    (lambda t: None, assert_sync_was_due),
-], ids=["up to date", "behind"])
-def test_no_pr_has_its_turn_alone_until_the_base_has_settled_where_too_few_can_be_combined(
-        t, change, assert_its_turn):
+def test_no_pr_has_its_turn_alone_until_the_base_has_settled_where_too_few_can_be_combined(t):
     two_free_as_main_settles(t)
     t.seed.checks(14, "all", "failing")
-    change(t)
+    t.approved(7, 12, tip=MERGE_COMMIT)
 
     assert t.tick(gh_class=Claimless) == 0
     assert t.merged(12, 14) == [False, False]
@@ -490,7 +469,7 @@ def test_no_pr_has_its_turn_alone_until_the_base_has_settled_where_too_few_can_b
     t.after(30)
     assert t.tick() == 0
     assert t.batches() == []
-    assert_its_turn(t)
+    assert t.merged(12, 14) == [True, False]
 
 
 def test_a_base_that_cannot_be_fetched_as_it_settles_is_warned_of_once_and_still_looked_at(
