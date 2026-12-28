@@ -1,5 +1,25 @@
 # Changelog
 
+## 7.15.40
+
+The tests that stop a real process group through the verification noun no longer fail on a loaded machine (#7123). They cut the grace of a stop to 0.3 or 0.1 seconds, which made it a deadline on the group's death, and a group that missed it failed CI on a PR that had nothing to do with it. Each now waits for the death for up to 5 seconds, the product's own grace, and still goes on as soon as the group is gone. Every test keeps its name, its cases and what it asserts. The change is test-only: nothing the plugin does changes.
+
+## 7.15.39
+
+The dashboard does less work each time a running session's log has changed (#6997). To find a session's last steps it now parses only the lines that hold the text `"assistant"`, and no longer every tool result between them. It reads a log's first 64 KB only when the log's end tells no weekly Claude usage. What the page shows does not change.
+
+A base sync that fails says what still stands from one place (#7007). The run holds its progress in one value, a step that cannot go on raises one stop, and `base_sync` words what stands and dies. Before, ten helpers each took a callback that worded it. One message changes: when a push is retried and git cannot compare the checkout with the remote's copy of the branch, `branch sync` now also names the command to rerun, with `--finish` where it was given. Every other message, exit code and order of checks stays the same.
+
+An answer from GitHub that does not parse is now a failed read wherever the gh adapter reads one PR or one issue as a row of fields (#7008). An issue's authorship, a PR's URL and head, and a PR's state, draft flag and refs were read as bare lines, with a missing one taken as empty, so a short or empty answer passed for a PR in no state or an issue with no author. Doctor now says that such a PR could not be read, the watcher keeps the landing record of a merge batch whose batch PR it could not read, the side-checkout sweep counts the PR as unread, and `review base-ci` answers `unreachable`. A PR's state, draft flag and refs now have one read where they had three. What a well-formed answer prints is unchanged.
+
+The server that each of the dashboard's tests starts looks for its shutdown every 1 ms, in place of every 10 ms, so a test no longer waits out most of 10 ms as it ends (#7010). Every test keeps its own server, its real HTTP requests and what it asserts. The change is test-only: nothing the plugin does changes.
+
+Three tests of `orch.sh verification`, those of a process group that survives the KILL, wait a grace of 0.01 s in place of 0.1 s, so that file of tests finishes about half a second sooner (#7011). Every test keeps its name, its cases and what it asserts. The change is test-only: nothing the plugin does changes.
+
+## 7.15.38
+
+What makes a handoff valid is now one function of its text, its name and a small value, `HandoffRule`, that says which conditional sections are required (#7006). Before, the rule read `state.json` and the environment itself through a stack of wrappers, so `phase advance`, `handoff post`, `handoff validate`, `doctor --flow` and the watcher's minimal plan opened `state.json` again for each handoff they checked. Each now builds the rule from one state read, as `autopilot start` does. Every command prints and exits as before.
+
 ## 7.15.37
 
 In the watcher, one module now holds the rule for rerunning failed GitHub Actions jobs once, for a failing base branch and for a failed merge batch: how far each rerun is, the request to GitHub and the record of the reruns GitHub accepted (#7004). Before, a base and a batch each had a copy of the rule and a record of their own. When the watcher reruns, waits, files an issue or splits a batch stays as it was, but the accepted reruns of a batch are now kept in `.orchestrator/autopilot/base-reruns` beside those of the bases, no longer in a wait file per run. When that record cannot be written, the log says so for a batch as for a base, and when it is lost, a batch's rerun may be asked for again at once and the batch split where GitHub refuses that. A batch whose accepted rerun GitHub does not show yet at the very update to this version may have it asked for again once, at the same cost. The wait files an older version left are removed with their batch PR's others.

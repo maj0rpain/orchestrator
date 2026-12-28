@@ -22,7 +22,8 @@ from orch.autopilot_session import autopilot_active
 from orch.common import die
 from orch.flow_state import flow_state_file, phase_write, require_state_read, require_value
 from orch.gh import adapter_of
-from orch.handoff import handoff_check, handoff_dir, handoff_file_for, handoff_store
+from orch.handoff import (handoff_dir, handoff_file_for, handoff_read_checked, handoff_rule,
+                          handoff_store)
 from orch.host import print_next_block
 from orch.phases import phase_next, phase_writer
 from orch.repo import RepoPin
@@ -48,7 +49,7 @@ def print_boundary(phase: str, root: str, env: Mapping[str, str]) -> None:
 
 
 # The keys phase advance's entry read takes, in one read.
-ADVANCE_KEYS = ("phase", "issue", "branch", "base_sha", "pr")
+ADVANCE_KEYS = ("phase", "issue", "branch", "base_sha", "pr", "host_fallbacks")
 
 
 def advance(args: List[str], root: str, gh_of, env: Mapping[str, str],
@@ -78,7 +79,9 @@ def advance(args: List[str], root: str, gh_of, env: Mapping[str, str],
     name = handoff_file_for(next_phase)
     store = handoff_store(env, root, gh_of, issue=issue)
     path = store.read(name, "before leaving the %s phase" % current)
-    if handoff_check(path, state_file, env, "", name) != 0:
+    rule = handoff_rule(state, autopilot_block=autopilot_active(env))
+    status, _ = handoff_read_checked(path, name, rule)
+    if status != 0:
         store.invalid(name, "then run phase advance again; the flow stays at " + current)
     # Deliberately a per-phase switch, not a phase table column: it keeps
     # each check's place in the refusal order beside the phase that needs it.

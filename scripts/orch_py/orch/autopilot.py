@@ -208,9 +208,9 @@ from orch.gh import (COMPLETED, LABEL_READ_LIMIT, POOL_NAMES, CandidateRow, Clai
                      gh_die, gh_issue_not_found, gh_or_die, gh_reason, label_drifted,
                      label_listed, pools_parse)
 from orch.git_helpers import config_scope_read_or_die
-from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check_text,
-                          handoff_comment_missing, handoff_comment_post, handoff_required,
-                          recorded_issue)
+from orch.handoff import (AUTOPILOT_HEADING, HandoffRule, autopilot_block_values,
+                          handoff_comment_missing, handoff_comment_post, handoff_report,
+                          handoff_required, handoff_rule, recorded_issue, report_relay)
 from orch.host import CLAUDE, host_detect
 from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timeline_ci_stop_head,
                                  timeline_handoff, timeline_question, timeline_read_or_die,
@@ -535,7 +535,7 @@ def start_verb(ap: Autopilot, issue: str, plan_file: str) -> int:
     the ready label the repo's own, the plan checked against this
     checkout's flow state."""
     ready = TriageLabels(lambda: ap.root).label("ready-for-agent")
-    standing_start(ap.gh_of(), issue, plan_file, ready, flow_state_file(ap.root), ap.env)
+    standing_start(ap.gh_of(), issue, plan_file, ready, flow_state_file(ap.root))
     return 0
 
 
@@ -2346,15 +2346,15 @@ BREAKAGE_ROUNDS = "1"
 BREAKAGE_BUDGET = "3"
 
 
-def minimal_plan(ap: Autopilot, broken: bool) -> str:
+def minimal_plan(ap: Autopilot, broken: bool, rule: HandoffRule) -> str:
     """The plan a hand-labelled issue gets, bash autopilot_minimal_plan: the
     repo's Rounds and Budget, or those of a base breakage's fix for a <broken>
-    one, a Decision saying the issue is reviewed as it stands, and None
-    elsewhere."""
+    one, a Decision saying the issue is reviewed as it stands, and None in every
+    other section <rule> requires."""
     rounds = BREAKAGE_ROUNDS if broken else ap.setting("rounds")[0]
     budget = BREAKAGE_BUDGET if broken else ap.setting("budget")[0]
     text = ""
-    for heading in handoff_required("01-plan.md", flow_state_file(ap.root)):
+    for heading in handoff_required("01-plan.md", rule):
         text += "%s\n\n%s\n\n" % (
             heading, MINIMAL_PLAN_DECISION if heading == "## Decisions" else "None")
     return text + "%s\n\nRounds: %s\nBudget: %s\n" % (AUTOPILOT_HEADING, rounds, budget)
@@ -2364,15 +2364,18 @@ def post_minimal_plan(tick_run: TickRun, issue: str, broken: bool) -> None:
     """Posts the minimal plan comment, a base breakage's for a <broken> issue,
     when issue #<issue> has no plan comment, bash autopilot_post_minimal_plan.
     Dies, the reason on stderr, where the comments cannot be read, the plan does
-    not validate or its post fails."""
+    not validate or its post fails. The plan is written and checked under one
+    rule, from one read of the watcher's checkout's flow state."""
     ap, gh = tick_run.ap, tick_run.gh
     entries = timeline_read_or_die(gh, issue)
     if timeline_handoff(entries, "01-plan") is not None:
         return
-    plan = minimal_plan(ap, broken)
+    rule = handoff_rule(flow_state_get_many(flow_state_file(ap.root), ("host_fallbacks",)),
+                        autopilot_block=True)
+    plan = minimal_plan(ap, broken, rule)
+    lines, status = handoff_report(plan, "01-plan.md", rule)
     with contextlib.redirect_stdout(sys.stderr):
-        status = handoff_check_text(plan, flow_state_file(ap.root), ap.env, "01-plan.md",
-                                    autopilot="autopilot")
+        report_relay(lines)
     if status != 0:
         stderr_write("the minimal plan does not validate\n")
         raise SystemExit(1)

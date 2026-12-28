@@ -142,12 +142,19 @@ def advance_fetched(repo, name, text):
     return new_tip
 
 
-def git_failing(repo, read, *args):
-    """The real adapter at the checkout, whose <read> answers None, as where
-    git fails, whenever its first arguments are <args>."""
+def failing_read(read, *args):
+    """The real adapter's method <read>, but answering None, as where git
+    fails, whenever its first arguments are <args>."""
+    real = getattr(Git, read)
+
     def answer(self, *given):
-        return None if given[:len(args)] == args else getattr(Git, read)(self, *given)
-    return type("Failing", (RealGit,), {read: answer})(str(repo.root))
+        return None if given[:len(args)] == args else real(self, *given)
+    return answer
+
+
+def git_failing(repo, read, *args):
+    """The real adapter at the checkout, whose <read> is failing_read's."""
+    return type("Failing", (RealGit,), {read: failing_read(read, *args)})(str(repo.root))
 
 
 def sync_on(capsys, git, seed, *argv):
@@ -471,6 +478,20 @@ def test_a_failed_fetch_of_the_branch_is_refused_moving_nothing(moved_on, seed, 
     assert err.endswith("\norch: could not fetch %s from fork - nothing was synced\n" % FLOW)
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (before, sha_before)
     assert remote_tip(repo, remote="fork") == before
+
+
+def test_a_failed_fetch_of_a_branch_whose_name_holds_a_percent_sign_names_it_as_it_is(
+        repo, seed, capsys):
+    name = "quick/12-100%s-done"
+    run_git(repo.root, "branch", "-m", name)
+    run_git(repo.root, "push", "-q", "-u", "origin", name)
+    unreachable(repo)
+
+    code, out, err = sync(capsys, repo, seed)
+
+    assert (code, out) == (4, "")
+    assert err.endswith(
+        "\norch: could not fetch quick/12-100%s-done from origin - nothing was synced\n")
 
 
 def test_a_failed_fetch_of_the_base_takes_in_none_of_the_branch_s_new_commits(
@@ -1623,12 +1644,13 @@ def test_the_base_moving_during_a_sync_uses_no_retry_and_waits_for_a_later_sync(
 STANDS = "the merges and base SHA are recorded"
 
 
-def stopped_at_a_retry(capsys, moved_on, seed, move):
-    """A plain sync whose first push <move> gets rejected and which pushes no
-    more, the base merged and recorded: (exit, stdout, stderr)."""
+def stopped_at_a_retry(capsys, moved_on, seed, move, *argv):
+    """`orch.sh branch sync <argv>` whose first push <move> gets rejected and
+    which pushes no more, the base merged and recorded: (exit, stdout,
+    stderr)."""
     repo, main_tip = moved_on
     moves = [move, lambda: None]
-    stopped = sync_while(capsys, repo, seed, moves)
+    stopped = sync_while(capsys, repo, seed, moves, *argv)
     assert len(moves) == 1
     assert commit_of(repo.root, "HEAD^2") == main_tip
     assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (main_tip, main_tip)
@@ -1680,6 +1702,43 @@ def test_a_failed_fetch_of_the_branch_at_a_retry_names_the_push_s_failure_too(
         " orch: could not fetch %s from fork - the push failed (! [rejected] %s -> %s (fetch"
         " first)); %s; rerun orch.sh branch sync" % (FLOW, FLOW, FLOW, STANDS))
     assert remote_tip(repo, remote="fork") == commit_of(repo.pusher)
+
+
+def moved_and_failing(repo, monkeypatch, read, *args):
+    """A move of origin's FLOW, from which on every adapter's <read> is
+    failing_read's: the sync's own reads up to its first push succeed."""
+    def move():
+        advance(repo, "theirs.txt", "theirs\n", FLOW)
+        monkeypatch.setattr(Git, read, failing_read(read, *args))
+    return move
+
+
+@pytest.mark.parametrize("argv", [(), ("--finish",)], ids=["plain", "finish"])
+def test_a_retry_git_cannot_compare_the_branch_with_its_copy_for_names_the_rerun(
+        resolved_repo, seed, capsys, monkeypatch, argv):
+    repo, _, main_tip = resolved_repo
+    move = moved_and_failing(repo, monkeypatch, "commits_not_on", "HEAD")
+
+    assert stopped_at_a_retry(capsys, (repo, main_tip), seed, move, *argv) == (1, "", (
+        "orch: git could not compare HEAD with %s - %s; rerun %s\n"
+        % (COPY_REF, STANDS, " ".join(("orch.sh branch sync",) + argv))))
+    assert remote_tip(repo) == commit_of(repo.pusher)
+
+
+def test_a_fetched_tip_that_does_not_resolve_at_a_retry_names_the_push_s_failure_too(
+        moved_on, seed, capsys, monkeypatch):
+    repo, _ = moved_on
+    tracking(repo)
+    move = moved_and_failing(repo, monkeypatch, "resolve_commit", COPY_REF)
+
+    code, out, err = stopped_at_a_retry(capsys, moved_on, seed, move)
+
+    assert (code, out) == (1, "")
+    # git pads the rejected ref's line to its table's width.
+    assert " ".join(err.split()) == (
+        "orch: %s does not resolve to a commit - the push failed (! [rejected] %s -> %s (fetch"
+        " first)); %s; rerun orch.sh branch sync" % (COPY_REF, FLOW, FLOW, STANDS))
+    assert remote_tip(repo) == commit_of(repo.pusher)
 
 
 def test_a_merge_git_could_not_start_at_a_retry_exits_1_keeping_what_was_merged(
@@ -1960,6 +2019,18 @@ def test_a_push_whose_tips_cannot_be_stored_is_not_made(moved_on, seed, capsys, 
     assert sync_through_hooks(capsys, repo, seed, config_set_through=unwritable) == (
         ends, "", "error: could not write config file\n")
     assert remote_tip(repo) == before
+
+
+def test_a_push_of_a_head_that_does_not_resolve_is_not_made_the_base_sha_standing(
+        moved_on, seed, capsys):
+    repo, main_tip = moved_on
+    tracking(repo)
+    before = remote_tip(repo)
+
+    assert sync_on(capsys, git_failing(repo, "resolve_commit", "HEAD"), seed) == (1, "", (
+        "orch: HEAD does not resolve to a commit - the merges and base SHA are recorded; rerun"
+        " orch.sh branch sync\n"))
+    assert (remote_tip(repo), base_sha_of(repo.root, FLOW)) == (before, main_tip)
 
 
 # A remote that took the pack and never reported the ref's status.

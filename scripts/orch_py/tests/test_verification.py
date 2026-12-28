@@ -1,25 +1,36 @@
 """The verification noun (a re-callable command, ADR-0065), in-process: `run`
 and `stop` driven through orch.verification.run against real repositories in
-tmp_path and real tiny subprocesses, with the block, grace, ceiling and poll
-knobs turned down to fractions of a second. Process lifetime and git's real
-tree state are the behaviour under test, so neither is faked: the cases of a
-run's own writes (#5884) run commands that write inside the repository
-itself, across two calls. A run that is only a test's starting state is
-planted as a record (bash_record); real processes stay wherever process
-lifetime is what is tested. A group surviving the KILL, which no
-real process can show, is made with os.killpg monkeypatched to signal
-nothing. The cases of how often a waiting call looks at its run put the
-module on a clock only its own sleeps move (on_clock). Those of them that need
-the runner alive, or found dead, at a chosen moment of that clock answer the
-liveness reads themselves (on_clock's <alive>), since a real process lives and
-dies in real time. Two refusals run on FakeGit instead: a git config git
-cannot read, since a real broken config fails an earlier read before the
-ceiling read, and a working tree git cannot read, since a file's mode denies
-root nothing."""
+tmp_path and real tiny subprocesses, with the block, ceiling and poll knobs
+turned down to fractions of a second. The grace stays at the product's 5
+seconds: it is a deadline on a real process group's death, which a loaded
+machine can delay, and the wait ends as soon as the group is gone. A test
+whose grace is waited out in full, by the call or by a runner before its KILL,
+sets a short one or runs on the fake clock.
+
+Process lifetime and git's real tree state are the behaviour under test, so
+neither is faked: the cases of a run's own writes (#5884) run commands that
+write inside the repository itself, across two calls. A run that is only a
+test's starting state is planted as a record (bash_record); real processes
+stay wherever process lifetime is what is tested. A group surviving the KILL,
+which no real process can show, is made with os.killpg monkeypatched to signal
+nothing.
+
+Two kinds of case put the module on a clock only its own sleeps move
+(on_clock). The first is how often a waiting call looks at its run: those that
+need the runner alive, or found dead, at a chosen moment of that clock answer
+the liveness reads themselves (on_clock's <alive>), since a real process lives
+and dies in real time. The second is a stop that waits a grace out in full and
+also needs a real group to die: its after-sleep hook waits for that death in
+real time, and fails the test when it does not come.
+
+Two refusals run on FakeGit instead: a git config git cannot read, since a
+real broken config fails an earlier read before the ceiling read, and a
+working tree git cannot read, since a file's mode denies root nothing."""
 from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -54,7 +65,7 @@ from orch.git import Git, GitFailure
 from orch.git_fake import FakeGit
 
 # The knobs every call runs under unless a test sets its own: a block long
-# enough to deliver a quick run, over the shared short grace and fast poll.
+# enough to deliver a quick run, over the shared grace and fast poll.
 KNOBS = dict(VERIFICATION_KNOBS, ORCH_WAIT_BLOCK="10")
 
 # The text of a record's pid file that names no live process.
@@ -311,10 +322,25 @@ def test_a_stale_live_run_is_stopped_inside_the_call_and_a_fresh_one_started(
     assert until(lambda: starts(tmp_path) == 2)
 
 
-def test_a_stale_live_run_ignoring_term_is_killed_inside_the_call(repo, tmp_path, capsys):
+def test_a_stale_live_run_ignoring_term_is_killed_inside_the_call(
+        repo, tmp_path, capsys, monkeypatch):
     command = "trap '' TERM; " + endless(tmp_path)
     old = group_of(started(capsys, repo, tmp_path, command))
     (repo / "new.txt").write_text("untracked\n")
+    real, killed = os.killpg, []
+
+    def killpg(target, sig):
+        real(target, sig)
+        if sig == signal.SIGKILL:
+            killed.append(target)
+
+    def await_the_killed_group(count):
+        if old in killed:
+            assert until(lambda: gone(old))
+
+    monkeypatch.setattr(os, "killpg", killpg)
+    # The TERM grace passes on the fake clock; the death after the KILL is real.
+    on_clock(monkeypatch, on_sleep=await_the_killed_group)
 
     code = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
 
@@ -578,7 +604,13 @@ def test_stop_exits_1_after_the_other_runs_when_a_group_survives_the_kill(
     group, stopped_group = group_of(survivor), group_of(stopped)
     signalling_nothing_to(monkeypatch, group)
 
-    code = verify(repo, "stop", str(side_root), ORCH_VERIFICATION_GRACE="0.1")
+    def await_the_stopped_group(count):
+        assert until(lambda: gone(stopped_group))
+
+    # The survivor's two graces pass on the fake clock; the other death is real.
+    on_clock(monkeypatch, on_sleep=await_the_stopped_group)
+
+    code = verify(repo, "stop", str(side_root))
 
     assert (code, capsys.readouterr().err) == (
         1, "orch: the run in %s (process group %d) could not be stopped - stop it by hand\n"
@@ -624,7 +656,7 @@ def test_a_stale_live_run_whose_group_survives_the_kill_is_refused(
     signalling_nothing_to(monkeypatch, group)
     (repo / "README.md").write_text("edited\n")
 
-    code = verify(repo, "run", command, ORCH_VERIFICATION_GRACE="0.1")
+    code = verify(repo, "run", command, ORCH_VERIFICATION_GRACE="0.01")
 
     assert (code, capsys.readouterr().err) == (
         1, "orch: the stale run of this command (process group %d) could not be stopped"
@@ -647,7 +679,7 @@ def test_the_orphan_sweep_drops_a_record_whose_group_survives_the_kill_warning_o
     git(repo, "worktree", "remove", "--force", str(wt))
     signalling_nothing_to(monkeypatch, group)
 
-    code = verify(repo, "run", "true", ORCH_VERIFICATION_GRACE="0.1")
+    code = verify(repo, "run", "true", ORCH_VERIFICATION_GRACE="0.01")
 
     assert (code, capsys.readouterr().err, records(repo)) == (
         0, "orch: the run in %s (process group %d) could not be stopped - its record is"
@@ -906,7 +938,7 @@ def test_a_record_removed_once_its_status_is_there_never_keeps_its_runner(
     assert until(lambda: (record / "status").exists(), bound=5)
     shutil.rmtree(str(record))
 
-    assert until(lambda: gone(group), bound=2)
+    assert until(lambda: gone(group))
 
 
 def test_a_record_removed_under_a_command_ignoring_term_is_killed_at_the_ceiling(
@@ -917,13 +949,18 @@ def test_a_record_removed_under_a_command_ignoring_term_is_killed_at_the_ceiling
     group = group_of(record)
     shutil.rmtree(str(record))
 
-    assert until(lambda: gone(group), bound=0.5 + 0.1 + 1)
+    assert until(lambda: gone(group))
     assert record.exists() is False
 
 
 # A watch interval short enough for a runner to look at its checkout many times
 # inside a test.
 FAST_WATCH = "0.05"
+
+# The grace of a runner its checkout watch stops, whose command keeps running
+# after TERM: only how long the runner waits before its KILL, so no deadline
+# on a death.
+RUNNER_GRACE = "0.3"
 
 
 def trapping(tmp_path):
@@ -950,7 +987,7 @@ def watch_stop(tmp_path, record, group):
 def test_a_runner_whose_checkout_root_is_removed_stops_its_command_and_its_record(
         repo, wt, tmp_path, capsys):
     record = started(capsys, wt, tmp_path, trapping(tmp_path), at=repo,
-                     ORCH_VERIFICATION_WATCH=FAST_WATCH)
+                     ORCH_VERIFICATION_WATCH=FAST_WATCH, ORCH_VERIFICATION_GRACE=RUNNER_GRACE)
     group = group_of(record)
 
     shutil.rmtree(str(wt))
@@ -960,7 +997,8 @@ def test_a_runner_whose_checkout_root_is_removed_stops_its_command_and_its_recor
 
 def test_a_runner_whose_identity_token_is_rewritten_stops_and_its_waiting_call_dies(
         repo, tmp_path, capsys):
-    knobs = {"ORCH_WAIT_BLOCK": "30", "ORCH_VERIFICATION_WATCH": FAST_WATCH}
+    knobs = {"ORCH_WAIT_BLOCK": "30", "ORCH_VERIFICATION_WATCH": FAST_WATCH,
+             "ORCH_VERIFICATION_GRACE": RUNNER_GRACE}
     waited = []
     waiting = threading.Thread(
         target=lambda: waited.append(verify(repo, "run", trapping(tmp_path), **knobs)))
@@ -1215,7 +1253,7 @@ def test_a_replacement_whose_group_survives_the_kill_keeps_its_record_and_dies_a
     record = bash_record(repo, "true", state="stale\n", replaced="\n", pid=proc_record(group))
     signalling_nothing_to(monkeypatch, group)
 
-    code = verify(repo, "run", "true", ORCH_VERIFICATION_GRACE="0.1")
+    code = verify(repo, "run", "true", ORCH_VERIFICATION_GRACE="0.01")
 
     assert (code, capsys.readouterr().err, records(repo)) == (
         1, "orch: the stale run of this command (process group %d) could not be stopped"

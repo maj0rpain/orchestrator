@@ -135,6 +135,26 @@ def test_a_merge_with_no_answer_is_left_to_the_next_tick_which_posts_the_comment
     assert [t.notes(pr) for pr in (12, 13, 14)] == [[merged_note(batch)]] * 3
 
 
+def test_a_batch_pr_that_cannot_be_read_keeps_its_record_until_a_later_tick_pays(t, capsys):
+    batch = ready(t, capsys)
+    t.seed.fail_times("adapter_pr_comment", 1, "HTTP 502")
+    assert t.tick() == 0
+    record = t.text("batch-landing/%d" % batch)
+    capsys.readouterr()
+
+    t.seed.fail("adapter_pr_state_refs", "HTTP 502")
+    assert t.tick() == 0
+    assert capsys.readouterr().err == (
+        "orch: PR #%d: could not tell whether this merge batch was merged: HTTP 502 - the next"
+        " tick tries again\n" % batch)
+    assert t.text("batch-landing/%d" % batch) == record
+    assert t.notes(12) == []
+
+    t.seed.unfail()
+    assert t.tick() == 0
+    assert t.notes(12) == [merged_note(batch)]
+
+
 def test_nothing_is_posted_while_a_batch_pr_in_its_base_does_not_show_as_merged(t, capsys):
     batch = ready(t, capsys)
     commit = t.head(batch)

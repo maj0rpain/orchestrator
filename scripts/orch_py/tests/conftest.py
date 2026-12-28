@@ -1780,9 +1780,12 @@ def advance_remote(pusher, name, text, branch="main", remote="origin"):
 
 
 # The verification knobs every verification call runs under unless a test
-# sets its own: a short grace and a fast poll, so a stop and a delivery take a
-# fraction of a second.
-VERIFICATION_KNOBS = {"ORCH_VERIFICATION_GRACE": "0.3", "ORCH_VERIFICATION_INTERVAL": "0.005"}
+# sets its own: a fast poll, and a grace as long as the product's default. The
+# grace is a deadline on a real process group's death, which a loaded machine
+# can delay, so a short one makes tests flaky (#7123). A long one costs
+# nothing: the wait ends as soon as the groups are gone. A test that waits a
+# grace out in full sets its own, or runs on the fake clock.
+VERIFICATION_KNOBS = {"ORCH_VERIFICATION_GRACE": "5", "ORCH_VERIFICATION_INTERVAL": "0.005"}
 
 
 def verification_store(root):
@@ -2104,8 +2107,8 @@ def unmakeable_wait_folder(root):
 def issue_bound(monkeypatch):
     """The Handoff store's default issue read (orch.handoff.recorded_issue)
     made one that fails: a noun passes under it only when it binds the issue
-    it read itself. handoff post and handoff fetch read the issue through it
-    too, so no test of theirs carries this fixture."""
+    it read itself. handoff fetch reads the issue through it too, so no test
+    of its carries this fixture."""
 
     def unread(root, env):
         raise AssertionError("the Handoff store read the flow's issue its caller holds")

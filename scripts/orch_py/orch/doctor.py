@@ -57,14 +57,14 @@ from orch.checkout import (BoundCheckout, Checkout, checkouts_listed, checkouts_
                            ticket_worktrees_among)
 from orch.ci import VERDICT_FAILING, VERDICT_GREEN, VERDICT_NONE, VERDICT_PENDING, ci_probe
 from orch.common import (ORCH_DIR_NAME, capture, die, err_line, file_lines, int_as_test_reads,
-                         list_join, stderr_write, stdout_write, trim)
+                         list_join, read_raw, stderr_write, stdout_write, trim)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_state_exists)
 from orch.gh import (LABEL_READ_LIMIT, GhFailed, adapter_of, claim_ref, gh_reason, gh_repo_not_found,
                      label_listed)
 from orch.git import Worktree
 from orch.git_helpers import EXCLUDED_DIRS, exclude_missing
-from orch.handoff import (Fetch, Readiness, handoff_report, handoff_scratch_dir,
+from orch.handoff import (Fetch, Readiness, handoff_report, handoff_rule, handoff_scratch_dir,
                           handoff_store)
 from orch.host import (ALL_HOSTS_INSTALL_LINES, HOSTS, NO_HOST_PLUGIN_ROOT_UNSET, Host, flow_cmd,
                        host_detect, known_host)
@@ -331,14 +331,14 @@ def flow_pr_read(gh, recorded: str) -> "PrRead":
     read once through <gh>; gh's stderr in place of both where it does not
     answer."""
     try:
-        state, draft = gh.pr_state_draft(recorded_number(recorded))
+        read = gh.pr_state_refs(recorded_number(recorded))
     except GhFailed as failed:
         return PrRead("", False, failed.stderr)
-    return PrRead(state, draft, "")
+    return PrRead(read.state, read.draft, "")
 
 
 # The state keys the flow checks read, in the probe's one read.
-FLOW_KEYS = ("phase", "issue", "branch", "pr", "iteration", "budget")
+FLOW_KEYS = ("phase", "issue", "branch", "pr", "iteration", "budget", "host_fallbacks")
 
 
 class PrRead(NamedTuple):
@@ -1405,10 +1405,10 @@ def check_flow_review_draft(d: Doctor) -> None:
 
 
 def check_flow_handoffs(d: Doctor) -> None:
-    """Pure reuse: what makes a handoff valid lives in handoff_report_text,
-    reached here through handoff_report, and which are due is the phase
-    table's handoffs_due - phase names what runs next, so every earlier phase
-    has already written one."""
+    """Pure reuse: what makes a handoff valid lives in handoff_report, under
+    the one rule built from the values the probe read, and which are due is
+    the phase table's handoffs_due - phase names what runs next, so every
+    earlier phase has already written one."""
     phase, issue = d.flow["phase"], d.flow["issue"]
     # A phase the table does not hold is due nothing, so the check skips it.
     due = handoffs_due(phase)
@@ -1430,21 +1430,25 @@ def check_flow_handoffs(d: Doctor) -> None:
             d.fail("could not read issue #%s's handoff comments: %s"
                    % (issue, reason or comments.UNPARSED))
             return
-    state_file = flow_state_file(d.root)
+    rule = handoff_rule(d.flow, autopilot_block=autopilot_active(d.env))
     for name in due:
         path, present = store.fetched(name)
         if not present:
             d.fail(store.doctor_missing(name))
             d.remedy(flow_cmd(d.env, "redo"))
             continue
-        lines, _ = handoff_report(path, state_file, d.env, name)
+        text = read_raw(path)
+        if text is None:
+            d.fail("handoff %s: could not read %s" % (name, path))
+            d.remedy(flow_cmd(d.env, "redo"))
+            continue
+        lines, _ = handoff_report(text, name, rule)
         problems = [line for line in lines if not line.startswith("ok ")]
         if not problems:
             d.ok("handoff %s complete" % name)
             continue
         for line in problems:
-            d.fail("handoff %s: %s" % (name, line[len("FAIL "):] if line.startswith("FAIL ")
-                                       else line))
+            d.fail("handoff %s: %s" % (name, line[len("FAIL "):]))
         d.remedy(flow_cmd(d.env, "redo"))
 
 
