@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.53
+
+The finished-checkout sweep's merged-PR close is a statement of its own (#7193): the sweep's loop tests whether a checkout has a close to run and whether its issue was already closed in this sweep, then runs the close, and its answer decides whether the issue is recorded as closed. Before, the close, which comments on the issue and closes it on GitHub, was the last operand of an `if` condition. The change is internal: what the sweep closes, reports and removes stays as it was.
+
 ## 7.15.52
 
 The tests make a side checkout addable through one helper in place of two (#7185): `addable`, on the `Clone` test helper, seeds what `side-checkout add` asks of git for the tests of that verb, of the autopilot tick's pickup and of its base-breakage fix. The change is test-only: no command changes.
